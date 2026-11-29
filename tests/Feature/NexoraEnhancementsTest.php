@@ -11,6 +11,7 @@ use App\Livewire\Sales\InvoicesManager;
 use App\Livewire\Settings\SettingsManager;
 use App\Models\BusinessAgentSetting;
 use App\Models\CashRegister;
+use App\Models\Combo;
 use App\Models\Conversation;
 use App\Models\Customer;
 use App\Models\InventoryMovement;
@@ -508,5 +509,98 @@ class NexoraEnhancementsTest extends TestCase
 
         $msg = Message::query()->where('external_id', 'TZ-1')->firstOrFail();
         $this->assertEquals('2026-11-28 22:00', $msg->sent_at->format('Y-m-d H:i'));
+    }
+
+    public function test_fallback_matches_combo_and_gemini_merges_consecutive_user_turns(): void
+    {
+        Setting::setValue('evolution_webhook_secret', 'wh-sec', 'whatsapp');
+
+        $combo = Combo::query()->create([
+            'name' => 'Combo Clásico',
+            'promo_price_usd' => 4.50,
+            'is_active' => true,
+        ]);
+
+        BusinessAgentSetting::query()->updateOrCreate(
+            ['branch_code' => 'main'],
+            [
+                'business_name' => 'Nexora Test',
+                'gratitude_greeting' => 'Hola',
+                'llm_provider' => 'gemini',
+                'llm_api_key' => null,
+                'llm_model' => 'gemini-2.0-flash',
+                'is_active' => true,
+            ]
+        );
+
+        // 1. Greeting
+        $this->postJson('/api/whatsapp/webhook?secret=wh-sec', [
+            'event' => 'messages.upsert',
+            'data' => [
+                'key' => ['remoteJid' => '584141239999@s.whatsapp.net', 'fromMe' => false, 'id' => 'CMB-1'],
+                'pushName' => 'Pedro',
+                'message' => ['conversation' => 'Hola'],
+            ],
+        ])->assertOk();
+
+        // 2. Request "Combo clásico" in fallback mode
+        $this->postJson('/api/whatsapp/webhook?secret=wh-sec', [
+            'event' => 'messages.upsert',
+            'data' => [
+                'key' => ['remoteJid' => '584141239999@s.whatsapp.net', 'fromMe' => false, 'id' => 'CMB-2'],
+                'pushName' => 'Pedro',
+                'message' => ['conversation' => 'Combo clásico'],
+            ],
+        ])->assertOk();
+
+        $conv = Conversation::query()->where('remote_jid', '584141239999@s.whatsapp.net')->firstOrFail();
+        $lastOut = Message::query()->where('conversation_id', $conv->id)->where('direction', 'outbound')->latest('id')->firstOrFail();
+        $this->assertStringContainsString('Combo Clásico', $lastOut->body);
+        $this->assertStringContainsString('$4.50', $lastOut->body);
+
+        // Now enable Gemini API key and simulate consecutive user message -> Gemini payload must alternate roles
+        BusinessAgentSetting::query()->where('branch_code', 'main')->update(['llm_api_key' => 'gem-key-test']);
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/*' => Http::response([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => json_encode([
+                                'reply' => 'Perfecto Pedro, ¿para qué dirección enviamos tu Combo Clásico?',
+                                'next_state' => 'SELLING_AND_CLOSING',
+                                'order_items' => [['item_type' => 'combo', 'combo_id' => $combo->id, 'quantity' => 1]],
+                            ]),
+                        ]],
+                    ],
+                ]],
+            ], 200),
+        ]);
+
+        $this->postJson('/api/whatsapp/webhook?secret=wh-sec', [
+            'event' => 'messages.upsert',
+            'data' => [
+                'key' => ['remoteJid' => '584141239999@s.whatsapp.net', 'fromMe' => false, 'id' => 'CMB-3'],
+                'pushName' => 'Pedro',
+                'message' => ['conversation' => 'Con refresco'],
+            ],
+        ])->assertOk();
+
+        Http::assertSent(function ($req) {
+            if (! str_contains($req->url(), 'generativelanguage.googleapis.com')) {
+                return false;
+            }
+            $contents = $req['contents'] ?? [];
+            if (empty($contents) || $contents[0]['role'] !== 'user') {
+                return false;
+            }
+            for ($i = 1; $i < count($contents); $i++) {
+                if ($contents[$i]['role'] === $contents[$i - 1]['role']) {
+                    return false;
+                }
+            }
+
+            return true;
+        });
     }
 }

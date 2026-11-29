@@ -5,6 +5,7 @@ namespace App\Livewire\Crm;
 use App\Models\BusinessAgentSetting;
 use App\Models\Conversation;
 use App\Services\SalesAgentService;
+use Illuminate\Support\Facades\Cache;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -201,10 +202,15 @@ TXT;
         $this->dispatch('notify', type: $this->llmTestOk ? 'success' : 'error', message: $this->llmTestResult);
     }
 
-    public function render()
+    public function render(SalesAgentService $agentService)
     {
+        $activeProfile = $this->selectedId ? BusinessAgentSetting::query()->find($this->selectedId) : BusinessAgentSetting::activeDefault();
+        $hasApiKey = $activeProfile ? $agentService->resolveApiKey($activeProfile) !== '' : false;
+
         return view('livewire.crm.business-agent-settings-manager', [
             'profiles' => BusinessAgentSetting::query()->orderBy('id')->get(),
+            'hasApiKey' => $hasApiKey,
+            'lastLiveLlmError' => Cache::get('nexora_last_llm_error'),
         ]);
     }
 }

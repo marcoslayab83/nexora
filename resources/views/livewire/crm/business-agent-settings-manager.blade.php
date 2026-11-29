@@ -90,8 +90,18 @@
             </div>
 
             <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
-                <h2 class="text-sm font-bold text-slate-900">Motor LLM (Inteligencia Artificial)</h2>
-                <p class="text-[11px] text-slate-500">Si dejas el API Key vacío, el agente operará en modo determinístico seguro usando tu menú e inventario real.</p>
+                <div class="flex items-center justify-between gap-2">
+                    <h2 class="text-sm font-bold text-slate-900">Motor LLM (Inteligencia Artificial)</h2>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {{ $hasApiKey ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800' }}">
+                        {{ $hasApiKey ? 'API Key configurada' : 'Sin API Key (Modo básico)' }}
+                    </span>
+                </div>
+                <p class="text-[11px] text-slate-500">Para que el agente razone libremente cualquier conversación, configura aquí tu API Key (OpenAI, Gemini o compatible) y pulsa <strong>Probar IA</strong>.</p>
+                @if($lastLiveLlmError)
+                    <div class="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] text-rose-800">
+                        <strong>Último error en vivo del LLM:</strong> {{ $lastLiveLlmError }}
+                    </div>
+                @endif
 
                 <div class="grid grid-cols-2 gap-3">
                     <div>

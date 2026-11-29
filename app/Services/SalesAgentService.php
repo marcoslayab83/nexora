@@ -10,6 +10,7 @@ use App\Models\PaymentMethod;
 use App\Models\Product;
 use App\Models\WhatsAppOrder;
 use App\Support\CurrencyHelper;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -271,13 +272,20 @@ PROMPT;
         }
 
         try {
-            if ($settings->llm_provider === 'gemini') {
-                return $this->callGemini($settings, $apiKey, $systemPrompt, $history, $inboundMessage, $imageBase64, $imageMime);
+            $result = $settings->llm_provider === 'gemini'
+                ? $this->callGemini($settings, $apiKey, $systemPrompt, $history, $inboundMessage, $imageBase64, $imageMime)
+                : $this->callOpenAiCompatible($settings, $apiKey, $systemPrompt, $history, $inboundMessage, $imageBase64, $imageMime);
+
+            if ($result !== null) {
+                Cache::forget('nexora_last_llm_error');
+            } elseif ($this->lastLlmError) {
+                Cache::put('nexora_last_llm_error', now()->format('d/m H:i').' — '.$this->lastLlmError, now()->addHours(12));
             }
 
-            return $this->callOpenAiCompatible($settings, $apiKey, $systemPrompt, $history, $inboundMessage, $imageBase64, $imageMime);
+            return $result;
         } catch (\Throwable $e) {
             $this->lastLlmError = $e->getMessage();
+            Cache::put('nexora_last_llm_error', now()->format('d/m H:i').' — '.$this->lastLlmError, now()->addHours(12));
             Log::warning('[NEXORA][Agent] Fallo llamada LLM: '.$e->getMessage());
 
             return null;
@@ -371,14 +379,18 @@ PROMPT;
         $model = trim((string) ($settings->llm_model ?: 'gemini-2.0-flash'));
         $endpoint = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}";
 
-        $contents = [];
+        $rawContents = [];
         foreach ($history as $msg) {
             if ($inboundMessage->id && $msg->id === $inboundMessage->id) {
                 continue;
             }
-            $contents[] = [
+            $text = trim((string) $msg->body);
+            if ($text === '') {
+                continue;
+            }
+            $rawContents[] = [
                 'role' => $msg->direction === 'inbound' ? 'user' : 'model',
-                'parts' => [['text' => (string) $msg->body]],
+                'parts' => [['text' => $text]],
             ];
         }
 
@@ -391,7 +403,21 @@ PROMPT;
                 ],
             ];
         }
-        $contents[] = ['role' => 'user', 'parts' => $parts];
+        $rawContents[] = ['role' => 'user', 'parts' => $parts];
+
+        // Gemini strictly requires alternating user/model roles starting with user
+        $contents = [];
+        foreach ($rawContents as $turn) {
+            if (empty($contents) && $turn['role'] !== 'user') {
+                continue;
+            }
+            $lastIdx = count($contents) - 1;
+            if ($lastIdx >= 0 && $contents[$lastIdx]['role'] === $turn['role']) {
+                $contents[$lastIdx]['parts'] = array_merge($contents[$lastIdx]['parts'], $turn['parts']);
+            } else {
+                $contents[] = $turn;
+            }
+        }
 
         $response = Http::timeout(25)->post($endpoint, [
             'systemInstruction' => ['parts' => [['text' => $systemPrompt]]],
@@ -515,6 +541,31 @@ PROMPT;
     protected function matchItemsFromText(string $normalizedBody): array
     {
         $items = [];
+
+        $combos = Combo::query()->where('is_active', true)->get();
+        foreach ($combos as $combo) {
+            $needle = Str::lower(Str::ascii($combo->name));
+            $shortNeedle = trim(str_replace('combo ', '', $needle));
+            $matchedFull = $needle !== '' && str_contains($normalizedBody, $needle);
+            $matchedComboShort = $shortNeedle !== '' && strlen($shortNeedle) >= 4
+                && str_contains($normalizedBody, 'combo')
+                && str_contains($normalizedBody, $shortNeedle);
+
+            if ($matchedFull || $matchedComboShort) {
+                $qty = 1;
+                if (preg_match('/(\d+)\s*(?:x\s*)?(?:combos?\s+)?'.preg_quote($shortNeedle, '/').'/i', $normalizedBody, $m)) {
+                    $qty = max(1, (int) $m[1]);
+                }
+                $items[] = [
+                    'item_type' => 'combo',
+                    'combo_id' => $combo->id,
+                    'name' => $combo->name,
+                    'quantity' => $qty,
+                    'unit_price_usd' => (float) $combo->promo_price_usd,
+                ];
+            }
+        }
+
         $products = Product::query()->where('is_active', true)->where('is_sellable', true)->get();
         foreach ($products as $prod) {
             $needle = Str::lower(Str::ascii($prod->name));
