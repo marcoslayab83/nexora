@@ -486,4 +486,27 @@ class NexoraEnhancementsTest extends TestCase
             ->call('testLlm')
             ->assertSet('llmTestOk', true);
     }
+
+    public function test_whatsapp_webhook_stores_timestamp_in_app_timezone(): void
+    {
+        config(['app.timezone' => 'America/Caracas']);
+        date_default_timezone_set('America/Caracas');
+        Setting::setValue('evolution_webhook_secret', 'wh-sec', 'whatsapp');
+
+        // 2026-11-29 02:00:00 UTC == 2026-11-28 22:00:00 America/Caracas
+        $utcTimestamp = \Illuminate\Support\Carbon::create(2026, 11, 29, 2, 0, 0, 'UTC')->timestamp;
+
+        $this->postJson('/api/whatsapp/webhook?secret=wh-sec', [
+            'event' => 'messages.upsert',
+            'data' => [
+                'key' => ['remoteJid' => '584148881122@s.whatsapp.net', 'fromMe' => false, 'id' => 'TZ-1'],
+                'pushName' => 'Carlos',
+                'messageTimestamp' => $utcTimestamp,
+                'message' => ['conversation' => 'Hola hora local'],
+            ],
+        ])->assertOk();
+
+        $msg = Message::query()->where('external_id', 'TZ-1')->firstOrFail();
+        $this->assertEquals('2026-11-28 22:00', $msg->sent_at->format('Y-m-d H:i'));
+    }
 }

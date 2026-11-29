@@ -66,9 +66,14 @@ class WhatsAppWebhookService
             return ['processed' => false, 'reason' => 'Invalid phone'];
         }
 
-        $sentAt = isset($data['messageTimestamp']) && is_numeric($data['messageTimestamp'])
-            ? Carbon::createFromTimestamp((int) $data['messageTimestamp'])
-            : now();
+        $sentAt = now();
+        if (isset($data['messageTimestamp']) && is_numeric($data['messageTimestamp'])) {
+            $ts = (int) $data['messageTimestamp'];
+            if ($ts > 10_000_000_000) {
+                $ts = intdiv($ts, 1000);
+            }
+            $sentAt = Carbon::createFromTimestamp($ts, config('app.timezone', 'America/Caracas'));
+        }
 
         $defaultBusinessSetting = BusinessAgentSetting::activeDefault();
         $isDeliveryProvider = $this->isDeliveryProviderPhone($phone);
