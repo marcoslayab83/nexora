@@ -190,11 +190,7 @@ class EvolutionApiService
     public function buildLiveMenuMessage(): string
     {
         $rate = CurrencyHelper::activeRate();
-        $lines = [
-            '*NEXORA Pastelería* — _Aquí empieza el futuro de tu negocio_',
-            'Tasa BCV hoy: '.number_format($rate, 2, ',', '.').' Bs/$',
-            '',
-        ];
+        $lines = [];
 
         $combos = Combo::query()->where('is_active', true)->with('slots')->orderBy('name')->get();
         if ($combos->isNotEmpty()) {
