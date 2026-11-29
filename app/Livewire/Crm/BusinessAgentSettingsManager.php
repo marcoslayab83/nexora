@@ -68,7 +68,7 @@ class BusinessAgentSettingsManager extends Component
         $this->availableModels = [];
         $model = trim($this->llm_model);
         if ($value === 'gemini' && ($model === '' || str_starts_with($model, 'gpt-'))) {
-            $this->llm_model = 'gemini-3.8-flash';
+            $this->llm_model = 'gemini-flash-latest';
         } elseif ($value === 'openai' && ($model === '' || str_starts_with($model, 'gemini-'))) {
             $this->llm_model = 'gpt-4o-mini';
         }
@@ -97,10 +97,10 @@ class BusinessAgentSettingsManager extends Component
                 $models = collect($res->json('models', []))
                     ->filter(fn ($m) => in_array('generateContent', $m['supportedGenerationMethods'] ?? [], true))
                     ->map(fn ($m) => str_replace('models/', '', (string) ($m['name'] ?? '')))
-                    ->filter()
+                    ->filter(fn ($name) => $name !== '' && ! str_contains($name, '-tts') && ! str_contains($name, '-image') && ! str_contains($name, 'embedding'))
                     ->values()
                     ->all();
-                $this->availableModels = array_slice($models, 0, 12);
+                $this->availableModels = array_slice($models, 0, 24);
             } else {
                 $baseUrl = rtrim(trim((string) ($profile->llm_base_url ?: 'https://api.openai.com/v1')), '/');
                 $res = Http::timeout(12)->withToken($apiKey)->get("{$baseUrl}/models");

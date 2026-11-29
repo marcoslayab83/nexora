@@ -347,12 +347,20 @@ PROMPT;
             'response_format' => ['type' => 'json_object'],
         ];
 
-        $response = Http::timeout(25)->withToken($apiKey)->post("{$baseUrl}/chat/completions", $payload);
+        $response = Http::connectTimeout(10)
+            ->timeout(45)
+            ->withOptions(['curl' => [CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4]])
+            ->withToken($apiKey)
+            ->post("{$baseUrl}/chat/completions", $payload);
 
         // Retry without response_format if an OpenAI-compatible provider rejects it with HTTP 400
         if ($response->status() === 400) {
             unset($payload['response_format']);
-            $response = Http::timeout(25)->withToken($apiKey)->post("{$baseUrl}/chat/completions", $payload);
+            $response = Http::connectTimeout(10)
+                ->timeout(45)
+                ->withOptions(['curl' => [CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4]])
+                ->withToken($apiKey)
+                ->post("{$baseUrl}/chat/completions", $payload);
         }
 
         if (! $response->successful()) {
@@ -379,9 +387,9 @@ PROMPT;
         ?string $imageBase64,
         ?string $imageMime
     ): ?array {
-        $model = trim((string) ($settings->llm_model ?: 'gemini-3.8-flash'));
-        if (str_starts_with($model, 'gpt-')) {
-            $model = 'gemini-3.8-flash';
+        $model = trim((string) ($settings->llm_model ?: 'gemini-flash-latest'));
+        if (str_starts_with($model, 'gpt-') || $model === 'gemini-3.8-flash') {
+            $model = 'gemini-flash-latest';
         }
         $endpoint = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}";
 
@@ -425,14 +433,17 @@ PROMPT;
             }
         }
 
-        $response = Http::timeout(25)->post($endpoint, [
-            'systemInstruction' => ['parts' => [['text' => $systemPrompt]]],
-            'contents' => $contents,
-            'generationConfig' => [
-                'temperature' => 0.3,
-                'responseMimeType' => 'application/json',
-            ],
-        ]);
+        $response = Http::connectTimeout(10)
+            ->timeout(45)
+            ->withOptions(['curl' => [CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4]])
+            ->post($endpoint, [
+                'systemInstruction' => ['parts' => [['text' => $systemPrompt]]],
+                'contents' => $contents,
+                'generationConfig' => [
+                    'temperature' => 0.3,
+                    'responseMimeType' => 'application/json',
+                ],
+            ]);
 
         if (! $response->successful()) {
             $this->lastLlmError = 'Gemini HTTP '.$response->status().': '.Str::limit($response->body(), 200);
