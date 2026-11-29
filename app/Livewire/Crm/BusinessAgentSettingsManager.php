@@ -59,6 +59,16 @@ class BusinessAgentSettingsManager extends Component
         }
     }
 
+    public function updatedLlmProvider(string $value): void
+    {
+        $model = trim($this->llm_model);
+        if ($value === 'gemini' && ($model === '' || str_starts_with($model, 'gpt-'))) {
+            $this->llm_model = 'gemini-2.0-flash';
+        } elseif ($value === 'openai' && ($model === '' || str_starts_with($model, 'gemini-'))) {
+            $this->llm_model = 'gpt-4o-mini';
+        }
+    }
+
     public function loadProfile(int $id): void
     {
         $profile = BusinessAgentSetting::query()->findOrFail($id);

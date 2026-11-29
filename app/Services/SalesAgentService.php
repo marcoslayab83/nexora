@@ -309,6 +309,9 @@ PROMPT;
             $baseUrl = substr($baseUrl, 0, -strlen('/chat/completions'));
         }
         $model = trim((string) ($settings->llm_model ?: 'gpt-4o-mini'));
+        if ($settings->llm_provider === 'openai' && str_starts_with($model, 'gemini-')) {
+            $model = 'gpt-4o-mini';
+        }
 
         $messages = [
             ['role' => 'system', 'content' => $systemPrompt],
@@ -377,6 +380,9 @@ PROMPT;
         ?string $imageMime
     ): ?array {
         $model = trim((string) ($settings->llm_model ?: 'gemini-2.0-flash'));
+        if (str_starts_with($model, 'gpt-')) {
+            $model = 'gemini-2.0-flash';
+        }
         $endpoint = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}";
 
         $rawContents = [];
