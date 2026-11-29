@@ -44,6 +44,10 @@ class BusinessAgentSettingsManager extends Component
 
     public string $promptPreviewText = '';
 
+    public ?string $llmTestResult = null;
+
+    public bool $llmTestOk = false;
+
     public function mount(): void
     {
         $first = BusinessAgentSetting::activeDefault();
@@ -185,6 +189,16 @@ TXT;
         ]);
         $this->promptPreviewText = $agentService->buildDynamicSystemPrompt($profile, $dummyConv, null);
         $this->showPromptPreview = true;
+    }
+
+    public function testLlm(SalesAgentService $agentService): void
+    {
+        $this->save();
+        $profile = BusinessAgentSetting::query()->findOrFail($this->selectedId);
+        $res = $agentService->testLlmConnection($profile);
+        $this->llmTestOk = (bool) $res['ok'];
+        $this->llmTestResult = $res['message'];
+        $this->dispatch('notify', type: $this->llmTestOk ? 'success' : 'error', message: $this->llmTestResult);
     }
 
     public function render()

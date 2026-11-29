@@ -88,8 +88,14 @@ class PurchaseInvoiceParserService
     public function parseInvoiceWithAi(string $base64Content, string $mimeType, string $currencyHint = 'USD'): array
     {
         $settings = BusinessAgentSetting::activeDefault();
-        $apiKey = trim((string) ($settings?->llm_api_key ?: env('LLM_API_KEY') ?: env('OPENAI_API_KEY') ?: env('GEMINI_API_KEY') ?: ''));
-        $provider = $settings?->llm_provider ?: (env('GEMINI_API_KEY') ? 'gemini' : 'openai');
+        $apiKey = trim((string) (
+            $settings?->llm_api_key
+            ?: config('services.nexora_llm.api_key')
+            ?: config('services.nexora_llm.openai_api_key')
+            ?: config('services.nexora_llm.gemini_api_key')
+            ?: ''
+        ));
+        $provider = $settings?->llm_provider ?: (config('services.nexora_llm.gemini_api_key') ? 'gemini' : 'openai');
 
         if ($apiKey === '') {
             return [

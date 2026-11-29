@@ -16,6 +16,8 @@ use Illuminate\Support\Str;
 
 class SalesAgentService
 {
+    public ?string $lastLlmError = null;
+
     public function __construct(
         protected EvolutionApiService $evolution
     ) {}
@@ -203,6 +205,52 @@ PROMPT;
         return $this->evolution->sendAndRecordMessage($conversation, $replyText);
     }
 
+    public function resolveApiKey(BusinessAgentSetting $settings): string
+    {
+        return trim((string) (
+            $settings->llm_api_key
+            ?: config('services.nexora_llm.api_key')
+            ?: config('services.nexora_llm.openai_api_key')
+            ?: config('services.nexora_llm.gemini_api_key')
+            ?: ''
+        ));
+    }
+
+    /**
+     * Tests the configured LLM provider & API key directly from Settings UI.
+     *
+     * @return array{ok: bool, message: string}
+     */
+    public function testLlmConnection(BusinessAgentSetting $settings): array
+    {
+        $apiKey = $this->resolveApiKey($settings);
+        if ($apiKey === '') {
+            return ['ok' => false, 'message' => 'No hay API Key configurada (ni en el perfil ni en las variables de entorno).'];
+        }
+
+        $this->lastLlmError = null;
+        $dummyMsg = new Message([
+            'direction' => 'inbound',
+            'message_type' => 'text',
+            'body' => 'Hola, responde únicamente {"reply":"Conexión exitosa"}',
+        ]);
+
+        $res = $this->callLlm(
+            $settings,
+            'Eres un asistente de prueba. Responde únicamente con JSON válido: {"reply":"Conexión exitosa"}',
+            collect(),
+            $dummyMsg,
+            null,
+            null
+        );
+
+        if (is_array($res) && ! empty($res['reply'])) {
+            return ['ok' => true, 'message' => "Conectado a {$settings->llm_provider} ({$settings->llm_model}): {$res['reply']}"];
+        }
+
+        return ['ok' => false, 'message' => $this->lastLlmError ?: 'El modelo no devolvió un JSON válido.'];
+    }
+
     /**
      * @return array<string, mixed>|null
      */
@@ -214,8 +262,11 @@ PROMPT;
         ?string $imageBase64,
         ?string $imageMime
     ): ?array {
-        $apiKey = trim((string) ($settings->llm_api_key ?: env('LLM_API_KEY') ?: env('OPENAI_API_KEY') ?: env('GEMINI_API_KEY') ?: ''));
+        $this->lastLlmError = null;
+        $apiKey = $this->resolveApiKey($settings);
         if ($apiKey === '') {
+            $this->lastLlmError = 'API Key vacía.';
+
             return null;
         }
 
@@ -226,6 +277,7 @@ PROMPT;
 
             return $this->callOpenAiCompatible($settings, $apiKey, $systemPrompt, $history, $inboundMessage, $imageBase64, $imageMime);
         } catch (\Throwable $e) {
+            $this->lastLlmError = $e->getMessage();
             Log::warning('[NEXORA][Agent] Fallo llamada LLM: '.$e->getMessage());
 
             return null;
@@ -245,6 +297,9 @@ PROMPT;
         ?string $imageMime
     ): ?array {
         $baseUrl = rtrim(trim((string) ($settings->llm_base_url ?: 'https://api.openai.com/v1')), '/');
+        if (str_ends_with($baseUrl, '/chat/completions')) {
+            $baseUrl = substr($baseUrl, 0, -strlen('/chat/completions'));
+        }
         $model = trim((string) ($settings->llm_model ?: 'gpt-4o-mini'));
 
         $messages = [
@@ -252,7 +307,7 @@ PROMPT;
         ];
 
         foreach ($history as $msg) {
-            if ($msg->id === $inboundMessage->id) {
+            if ($inboundMessage->id && $msg->id === $inboundMessage->id) {
                 continue;
             }
             $messages[] = [
@@ -274,17 +329,24 @@ PROMPT;
             $messages[] = ['role' => 'user', 'content' => (string) $inboundMessage->body];
         }
 
-        $response = Http::timeout(25)
-            ->withToken($apiKey)
-            ->post("{$baseUrl}/chat/completions", [
-                'model' => $model,
-                'messages' => $messages,
-                'temperature' => 0.3,
-                'response_format' => ['type' => 'json_object'],
-            ]);
+        $payload = [
+            'model' => $model,
+            'messages' => $messages,
+            'temperature' => 0.3,
+            'response_format' => ['type' => 'json_object'],
+        ];
+
+        $response = Http::timeout(25)->withToken($apiKey)->post("{$baseUrl}/chat/completions", $payload);
+
+        // Retry without response_format if an OpenAI-compatible provider rejects it with HTTP 400
+        if ($response->status() === 400) {
+            unset($payload['response_format']);
+            $response = Http::timeout(25)->withToken($apiKey)->post("{$baseUrl}/chat/completions", $payload);
+        }
 
         if (! $response->successful()) {
-            Log::warning('[NEXORA][Agent] OpenAI HTTP '.$response->status().': '.$response->body());
+            $this->lastLlmError = 'OpenAI HTTP '.$response->status().': '.Str::limit($response->body(), 200);
+            Log::warning('[NEXORA][Agent] '.$this->lastLlmError);
 
             return null;
         }
@@ -311,7 +373,7 @@ PROMPT;
 
         $contents = [];
         foreach ($history as $msg) {
-            if ($msg->id === $inboundMessage->id) {
+            if ($inboundMessage->id && $msg->id === $inboundMessage->id) {
                 continue;
             }
             $contents[] = [
@@ -341,7 +403,8 @@ PROMPT;
         ]);
 
         if (! $response->successful()) {
-            Log::warning('[NEXORA][Agent] Gemini HTTP '.$response->status().': '.$response->body());
+            $this->lastLlmError = 'Gemini HTTP '.$response->status().': '.Str::limit($response->body(), 200);
+            Log::warning('[NEXORA][Agent] '.$this->lastLlmError);
 
             return null;
         }
@@ -352,7 +415,7 @@ PROMPT;
     }
 
     /**
-     * Deterministic fallback when no LLM API key is configured.
+     * Deterministic fallback when no LLM API key is configured or the LLM call fails.
      *
      * @return array<string, mixed>
      */
@@ -368,6 +431,8 @@ PROMPT;
 
         $isPaymentProof = $inboundMessage->message_type === 'image'
             || preg_match('/\b(ref|referencia|comprobante|pago\s*movil|zelle|transferencia|pagu[eé]|banco)\b/i', $normalized) === 1;
+
+        $explicitMenuRequest = preg_match('/\b(menu|carta|lista|catalogo|precios?|que tienen|que hay|productos?)\b/i', $normalized) === 1;
 
         if ($state === WhatsAppOrder::STATE_GREETING) {
             $menu = $this->evolution->buildLiveMenuMessage();
@@ -404,13 +469,72 @@ PROMPT;
             ];
         }
 
+        if ($explicitMenuRequest) {
+            return [
+                'reply' => $this->evolution->buildLiveMenuMessage()."\n\n¿Qué te gustaría ordenar?",
+                'next_state' => WhatsAppOrder::STATE_SELLING_AND_CLOSING,
+                'order_items' => $order?->items_json ?? [],
+                'delivery_data' => $order?->delivery_data ?? [],
+                'payment_data' => ['has_proof' => false],
+            ];
+        }
+
+        $matchedItems = $this->matchItemsFromText($normalized);
+        $mergedItems = ! empty($matchedItems) ? $matchedItems : ($order?->items_json ?? []);
+        $fields = collect($settings->delivery_required_fields ?: BusinessAgentSetting::defaultDeliveryFields())
+            ->map(fn ($f) => "• {$f}")
+            ->implode("\n");
+
+        if (! empty($matchedItems)) {
+            $rate = CurrencyHelper::activeRate();
+            $totalUsd = collect($mergedItems)->sum(fn ($i) => ((float) ($i['unit_price_usd'] ?? 0)) * ((int) ($i['quantity'] ?? 1)));
+            $totalBs = number_format(CurrencyHelper::toBs($totalUsd, $rate), 2, ',', '.');
+            $summary = collect($mergedItems)->map(fn ($i) => "• {$i['quantity']}x {$i['name']}")->implode("\n");
+
+            return [
+                'reply' => "¡Perfecto! Anoté en tu pedido:\n{$summary}\n\n*Total estimado:* \$".number_format($totalUsd, 2)." (Bs. {$totalBs})\n\nPara completar el despacho, envíame tus datos de entrega:\n{$fields}\n\nY el comprobante o número de referencia al pagar.",
+                'next_state' => WhatsAppOrder::STATE_SELLING_AND_CLOSING,
+                'order_items' => $mergedItems,
+                'delivery_data' => $order?->delivery_data ?? [],
+                'payment_data' => ['has_proof' => false],
+            ];
+        }
+
         return [
-            'reply' => $this->evolution->buildLiveMenuMessage()."\n\nPor favor indícanos qué deseas ordenar, tus datos de entrega y envíanos el comprobante o número de referencia al realizar el pago.",
+            'reply' => 'Con gusto te ayudo con tu pedido. Indícame qué productos o combos deseas ordenar (o escribe *"menú"* si quieres ver la lista completa), junto con tu dirección de entrega.',
             'next_state' => WhatsAppOrder::STATE_SELLING_AND_CLOSING,
-            'order_items' => $order?->items_json ?? [],
+            'order_items' => $mergedItems,
             'delivery_data' => $order?->delivery_data ?? [],
             'payment_data' => ['has_proof' => false],
         ];
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    protected function matchItemsFromText(string $normalizedBody): array
+    {
+        $items = [];
+        $products = Product::query()->where('is_active', true)->where('is_sellable', true)->get();
+        foreach ($products as $prod) {
+            $needle = Str::lower(Str::ascii($prod->name));
+            $shortNeedle = str_replace(['pastel de ', 'pastel '], '', $needle);
+            if ($needle !== '' && (str_contains($normalizedBody, $needle) || ($shortNeedle !== '' && strlen($shortNeedle) >= 4 && str_contains($normalizedBody, $shortNeedle)))) {
+                $qty = 1;
+                if (preg_match('/(\d+)\s*(?:x\s*)?(?:pasteles?\s+de\s+)?'.preg_quote($shortNeedle, '/').'/i', $normalizedBody, $m)) {
+                    $qty = max(1, (int) $m[1]);
+                }
+                $items[] = [
+                    'item_type' => 'product',
+                    'product_id' => $prod->id,
+                    'name' => $prod->name,
+                    'quantity' => $qty,
+                    'unit_price_usd' => (float) $prod->sale_price_usd,
+                ];
+            }
+        }
+
+        return $items;
     }
 
     /**
@@ -570,8 +694,22 @@ PROMPT;
         }
 
         $decoded = json_decode($clean, true);
+        if (! is_array($decoded)) {
+            $start = strpos($clean, '{');
+            $end = strrpos($clean, '}');
+            if ($start !== false && $end !== false && $end > $start) {
+                $decoded = json_decode(substr($clean, $start, $end - $start + 1), true);
+            }
+        }
 
-        return is_array($decoded) && isset($decoded['reply']) ? $decoded : null;
+        if (! is_array($decoded) || ! isset($decoded['reply'])) {
+            $this->lastLlmError = 'Respuesta JSON inválida del LLM: '.Str::limit($clean, 160);
+            Log::warning('[NEXORA][Agent] '.$this->lastLlmError);
+
+            return null;
+        }
+
+        return $decoded;
     }
 
     /**

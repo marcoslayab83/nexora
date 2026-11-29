@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Livewire\Crm\BusinessAgentSettingsManager;
 use App\Livewire\Inventory\InventoryMovementsManager;
 use App\Livewire\Pos\PosTerminal;
 use App\Livewire\Purchases\PurchaseManager;
@@ -10,13 +11,16 @@ use App\Livewire\Sales\InvoicesManager;
 use App\Livewire\Settings\SettingsManager;
 use App\Models\BusinessAgentSetting;
 use App\Models\CashRegister;
+use App\Models\Conversation;
 use App\Models\Customer;
 use App\Models\InventoryMovement;
+use App\Models\Message;
 use App\Models\PaymentMethod;
 use App\Models\Product;
 use App\Models\Purchase;
 use App\Models\RawMaterial;
 use App\Models\Sale;
+use App\Models\Setting;
 use App\Models\Unit;
 use App\Models\User;
 use App\Services\CashService;
@@ -374,5 +378,112 @@ class NexoraEnhancementsTest extends TestCase
             ->call('setPeriodType', 'monthly')
             ->call('exportCsv')
             ->assertFileDownloaded();
+    }
+
+    public function test_delivery_provider_phone_never_triggers_bot_menu_loop(): void
+    {
+        Setting::setValue('evolution_api_url', 'https://evo.centralces.pro', 'whatsapp');
+        Setting::setValue('evolution_api_key', 'evo-key', 'whatsapp');
+        Setting::setValue('evolution_instance', 'nexora', 'whatsapp');
+        Setting::setValue('evolution_webhook_secret', 'wh-sec', 'whatsapp');
+
+        BusinessAgentSetting::query()->updateOrCreate(
+            ['branch_code' => 'main'],
+            [
+                'business_name' => 'Nexora Test',
+                'gratitude_greeting' => 'Hola',
+                'delivery_provider_phone' => '584127778899',
+                'is_active' => true,
+            ]
+        );
+
+        Http::fake([
+            'https://evo.centralces.pro/message/sendText/*' => Http::response(['key' => ['id' => 'OUT-1']], 200),
+        ]);
+
+        // Delivery provider replies on WhatsApp
+        $this->postJson('/api/whatsapp/webhook?secret=wh-sec', [
+            'event' => 'messages.upsert',
+            'data' => [
+                'key' => ['remoteJid' => '584127778899@s.whatsapp.net', 'fromMe' => false, 'id' => 'DEL-IN-1'],
+                'pushName' => 'Motorizado Delivery',
+                'message' => ['conversation' => 'Recibido, voy en camino'],
+            ],
+        ])->assertOk();
+
+        $conv = Conversation::query()->where('remote_jid', '584127778899@s.whatsapp.net')->firstOrFail();
+        $this->assertEquals('human', $conv->status);
+        $this->assertEquals(0, Message::query()->where('conversation_id', $conv->id)->where('direction', 'outbound')->count());
+        Http::assertNothingSent();
+    }
+
+    public function test_fallback_agent_does_not_repeat_menu_on_subsequent_messages(): void
+    {
+        Setting::setValue('evolution_api_url', 'https://evo.centralces.pro', 'whatsapp');
+        Setting::setValue('evolution_api_key', 'evo-key', 'whatsapp');
+        Setting::setValue('evolution_instance', 'nexora', 'whatsapp');
+        Setting::setValue('evolution_webhook_secret', 'wh-sec', 'whatsapp');
+
+        BusinessAgentSetting::query()->updateOrCreate(
+            ['branch_code' => 'main'],
+            [
+                'business_name' => 'Nexora Test',
+                'gratitude_greeting' => '¡Hola! Gracias por escribirnos.',
+                'llm_api_key' => null,
+                'is_active' => true,
+            ]
+        );
+
+        Http::fake([
+            'https://evo.centralces.pro/message/sendText/*' => Http::response(['key' => ['id' => 'OUT-2']], 200),
+        ]);
+
+        // 1st message -> sends greeting + menu once
+        $this->postJson('/api/whatsapp/webhook?secret=wh-sec', [
+            'event' => 'messages.upsert',
+            'data' => [
+                'key' => ['remoteJid' => '584149990000@s.whatsapp.net', 'fromMe' => false, 'id' => 'CLI-1'],
+                'pushName' => 'Ana',
+                'message' => ['conversation' => 'Hola'],
+            ],
+        ])->assertOk();
+
+        // 2nd message -> ordering 2 pasteles de carne should NOT repeat full menu
+        $this->postJson('/api/whatsapp/webhook?secret=wh-sec', [
+            'event' => 'messages.upsert',
+            'data' => [
+                'key' => ['remoteJid' => '584149990000@s.whatsapp.net', 'fromMe' => false, 'id' => 'CLI-2'],
+                'pushName' => 'Ana',
+                'message' => ['conversation' => 'Quiero 2 pasteles de carne molida'],
+            ],
+        ])->assertOk();
+
+        $conv = Conversation::query()->where('remote_jid', '584149990000@s.whatsapp.net')->firstOrFail();
+        $outbound = Message::query()->where('conversation_id', $conv->id)->where('direction', 'outbound')->orderBy('id')->get();
+        $this->assertCount(2, $outbound);
+        $this->assertStringContainsString('PASTELES DISPONIBLES', $outbound[0]->body);
+        $this->assertStringNotContainsString('PASTELES DISPONIBLES', $outbound[1]->body);
+        $this->assertStringContainsString('Pastel de Carne Molida', $outbound[1]->body);
+    }
+
+    public function test_agent_settings_can_test_llm_connection(): void
+    {
+        $admin = User::query()->where('role', 'admin')->firstOrFail();
+        $this->actingAs($admin);
+
+        Http::fake([
+            'https://api.openai.com/v1/chat/completions' => Http::response([
+                'choices' => [[
+                    'message' => ['content' => json_encode(['reply' => 'Conexión exitosa'])],
+                ]],
+            ], 200),
+        ]);
+
+        Livewire::test(BusinessAgentSettingsManager::class)
+            ->set('llm_provider', 'openai')
+            ->set('llm_api_key', 'sk-test-valid')
+            ->set('llm_model', 'gpt-4o-mini')
+            ->call('testLlm')
+            ->assertSet('llmTestOk', true);
     }
 }

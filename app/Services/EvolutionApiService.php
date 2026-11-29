@@ -19,7 +19,7 @@ class EvolutionApiService
     {
         $url = trim((string) Setting::getValue('evolution_api_url', ''));
         if ($url === '') {
-            $url = trim((string) env('EVOLUTION_API_URL', ''));
+            $url = trim((string) config('services.evolution.url', ''));
         }
 
         return rtrim($url, '/');
@@ -29,7 +29,7 @@ class EvolutionApiService
     {
         $key = trim((string) Setting::getValue('evolution_api_key', ''));
         if ($key === '') {
-            $key = trim((string) env('EVOLUTION_API_KEY', ''));
+            $key = trim((string) config('services.evolution.key', ''));
         }
 
         return $key;
@@ -39,7 +39,7 @@ class EvolutionApiService
     {
         $instance = trim((string) Setting::getValue('evolution_instance', ''));
         if ($instance === '') {
-            $instance = trim((string) env('EVOLUTION_INSTANCE_NAME', 'nexora'));
+            $instance = trim((string) config('services.evolution.instance', 'nexora'));
         }
 
         return $instance ?: 'nexora';

@@ -35,4 +35,16 @@ return [
         ],
     ],
 
+    'evolution' => [
+        'url' => env('EVOLUTION_API_URL', ''),
+        'key' => env('EVOLUTION_API_KEY', ''),
+        'instance' => env('EVOLUTION_INSTANCE_NAME', 'nexora'),
+    ],
+
+    'nexora_llm' => [
+        'api_key' => env('LLM_API_KEY', ''),
+        'openai_api_key' => env('OPENAI_API_KEY', ''),
+        'gemini_api_key' => env('GEMINI_API_KEY', ''),
+    ],
+
 ];

@@ -47,7 +47,7 @@ class WhatsAppWebhookService
         // Prefer real phone JID when WhatsApp sends @lid
         $effectiveJid = str_ends_with($remoteJid, '@lid') && $remoteJidAlt !== '' ? $remoteJidAlt : $remoteJid;
 
-        $fromMe = (bool) ($key['fromMe'] ?? false);
+        $fromMe = filter_var($key['fromMe'] ?? false, FILTER_VALIDATE_BOOLEAN);
         $externalId = $key['id'] ?? null;
         $pushName = trim((string) ($data['pushName'] ?? ''));
         $msgContent = $data['message'] ?? [];
@@ -71,8 +71,9 @@ class WhatsAppWebhookService
             : now();
 
         $defaultBusinessSetting = BusinessAgentSetting::activeDefault();
+        $isDeliveryProvider = $this->isDeliveryProviderPhone($phone);
 
-        [$conversation, $savedMessage] = DB::transaction(function () use (
+        [$conversation, $savedMessage, $isDuplicateContent] = DB::transaction(function () use (
             $phone,
             $effectiveJid,
             $pushName,
@@ -82,27 +83,52 @@ class WhatsAppWebhookService
             $mediaUrl,
             $externalId,
             $sentAt,
-            $defaultBusinessSetting
-        ) {
+            $defaultBusinessSetting,
+            $isDeliveryProvider
+        ): array {
             $customer = Customer::query()->firstOrCreate(
                 ['phone' => $phone],
-                ['name' => $pushName !== '' && ! $fromMe ? $pushName : null]
+                ['name' => $pushName !== '' && ! $fromMe ? $pushName : ($isDeliveryProvider ? 'Proveedor Delivery' : null)]
             );
 
             if (! $fromMe && $pushName !== '' && empty($customer->name)) {
                 $customer->update(['name' => $pushName]);
             }
 
-            $conversation = Conversation::query()->firstOrCreate(
-                ['remote_jid' => $effectiveJid],
-                [
+            // Look up by remote_jid OR customer_id so @lid and @s.whatsapp.net stay in one conversation
+            $conversation = Conversation::query()
+                ->where('remote_jid', $effectiveJid)
+                ->orWhere('customer_id', $customer->id)
+                ->orderByDesc('id')
+                ->first();
+
+            if (! $conversation) {
+                $conversation = Conversation::query()->create([
+                    'remote_jid' => $effectiveJid,
                     'customer_id' => $customer->id,
                     'business_agent_setting_id' => $defaultBusinessSetting?->id,
-                    'status' => 'bot',
+                    'status' => $isDeliveryProvider ? 'human' : 'bot',
                     'agent_state' => WhatsAppOrder::STATE_GREETING,
                     'unread_count' => 0,
-                ]
-            );
+                ]);
+            } elseif ($isDeliveryProvider && $conversation->status === 'bot') {
+                // Never allow the bot to auto-reply to the configured delivery provider phone
+                $conversation->update(['status' => 'human']);
+            }
+
+            $normalizedBody = $body !== '' ? $body : "[{$messageType}]";
+            $duplicate = false;
+            if (! $fromMe) {
+                $lastInbound = Message::query()
+                    ->where('conversation_id', $conversation->id)
+                    ->where('direction', 'inbound')
+                    ->latest('id')
+                    ->first();
+
+                if ($lastInbound && $lastInbound->body === $normalizedBody && $lastInbound->created_at && $lastInbound->created_at->diffInSeconds(now()) <= 4) {
+                    $duplicate = true;
+                }
+            }
 
             $preview = $body !== '' ? Str::limit($body, 120) : "[{$messageType}]";
 
@@ -110,7 +136,7 @@ class WhatsAppWebhookService
                 'conversation_id' => $conversation->id,
                 'direction' => $fromMe ? 'outbound' : 'inbound',
                 'message_type' => $messageType,
-                'body' => $body !== '' ? $body : "[{$messageType}]",
+                'body' => $normalizedBody,
                 'media_url' => $mediaUrl,
                 'external_id' => $externalId,
                 'status' => $fromMe ? 'sent' : 'received',
@@ -123,10 +149,10 @@ class WhatsAppWebhookService
                 'unread_count' => $fromMe ? 0 : ($conversation->unread_count + 1),
             ]);
 
-            return [$conversation, $message];
+            return [$conversation, $message, $duplicate];
         });
 
-        if (! $fromMe && $conversation->status === 'bot') {
+        if (! $fromMe && ! $isDeliveryProvider && ! $isDuplicateContent && $conversation->status === 'bot') {
             $imageBase64 = null;
             $imageMime = null;
 
@@ -153,6 +179,31 @@ class WhatsAppWebhookService
         }
 
         return ['processed' => true, 'message_id' => $savedMessage->id];
+    }
+
+    protected function isDeliveryProviderPhone(string $normalizedInboundPhone): bool
+    {
+        $configuredPhones = BusinessAgentSetting::query()
+            ->whereNotNull('delivery_provider_phone')
+            ->pluck('delivery_provider_phone');
+
+        foreach ($configuredPhones as $rawPhone) {
+            $deliveryPhone = Customer::normalizePhone((string) $rawPhone);
+            if ($deliveryPhone === '') {
+                continue;
+            }
+
+            if ($deliveryPhone === $normalizedInboundPhone) {
+                return true;
+            }
+
+            if (strlen($deliveryPhone) >= 10 && strlen($normalizedInboundPhone) >= 10
+                && substr($deliveryPhone, -10) === substr($normalizedInboundPhone, -10)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
