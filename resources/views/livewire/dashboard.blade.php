@@ -5,9 +5,16 @@
             <p class="text-xs text-slate-500">Resumen operativo y financiero en tiempo real ({{ $currency === 'VES' ? 'Bolívares Bs.' : 'Dólares USD' }})</p>
         </div>
         <div class="flex items-center gap-2">
-            <a href="{{ route('pos') }}" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm">
-                Ir al Punto de Venta
-            </a>
+            @if(auth()->user()->role !== 'inventory')
+                <a href="{{ route('pos') }}" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm">
+                    Ir al Punto de Venta
+                </a>
+            @endif
+            @if(auth()->user()->canAccessInventoryMovements())
+                <a href="{{ route('inventory.movements') }}" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold shadow-sm">
+                    Movimientos de Inventario
+                </a>
+            @endif
             @if(auth()->user()->isSupervisorOrAbove() || auth()->user()->role === 'kitchen')
                 <a href="{{ route('production') }}" class="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold shadow-sm">
                     + Registrar Producción
@@ -80,7 +87,9 @@
         <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
             <div class="flex items-center justify-between mb-3">
                 <h2 class="text-sm font-bold text-slate-900">Últimas Ventas Registradas</h2>
-                <a href="{{ route('reports') }}" class="text-xs text-indigo-600 hover:underline font-medium">Ver reportes completos</a>
+                @if(auth()->user()->isSupervisorOrAbove())
+                    <a href="{{ route('reports') }}" class="text-xs text-indigo-600 hover:underline font-medium">Ver reportes completos</a>
+                @endif
             </div>
             <div class="overflow-x-auto">
                 <table class="w-full text-xs text-left">

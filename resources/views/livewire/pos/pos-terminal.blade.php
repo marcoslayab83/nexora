@@ -15,6 +15,12 @@
                 <div class="flex flex-wrap gap-2 items-center">
                     <input type="text" wire:model.live.debounce.200ms="search" placeholder="Buscar pastel, bebida o combo..."
                         class="flex-1 min-w-[180px] rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none">
+                    @if($openSession)
+                        <button type="button" wire:click="$set('showSessionSalesModal', true)"
+                            class="px-3 py-2 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold">
+                            Ventas del Turno / Reversar
+                        </button>
+                    @endif
                 </div>
                 <div class="flex flex-wrap gap-1.5 text-xs">
                     <button wire:click="$set('activeCategory', 'all')" class="px-3 py-1.5 rounded-lg font-semibold {{ $activeCategory === 'all' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700' }}">Todos</button>
@@ -283,6 +289,72 @@
                     @endif
                     <button onclick="window.print()" type="button" class="flex-1 py-2 rounded-lg bg-slate-800 text-white font-semibold">Imprimir Ticket</button>
                     <button wire:click="$set('lastSaleId', null)" type="button" class="flex-1 py-2 rounded-lg bg-indigo-600 text-white font-semibold">Nueva Venta</button>
+                </div>
+            </div>
+        </div>
+    @endif
+
+    {{-- Open Session Sales & Quick Reversal Modal --}}
+    @if($showSessionSalesModal)
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+            <div class="bg-white rounded-xl shadow-xl max-w-2xl w-full p-5 max-h-[90vh] overflow-y-auto text-xs space-y-4">
+                <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+                    <div>
+                        <h3 class="text-base font-bold text-slate-900">Ventas de la Caja Abierta Actual</h3>
+                        <p class="text-[11px] text-slate-500">Solo las ventas de esta sesión abierta pueden reversarse desde aquí</p>
+                    </div>
+                    <button type="button" wire:click="$set('showSessionSalesModal', false)" class="text-lg text-slate-400">&times;</button>
+                </div>
+
+                @if($reversingSaleId)
+                    <form wire:submit="confirmReverseSale" class="p-3 rounded-lg bg-amber-50 border border-amber-300 space-y-2">
+                        <div class="font-bold text-amber-900">Confirmar Reverso de Venta #{{ $reversingSaleId }}</div>
+                        <input type="text" wire:model="reversalReason" placeholder="Motivo obligatorio del reverso..." class="w-full rounded-lg border border-amber-300 bg-white px-3 py-2" required>
+                        @error('reversalReason') <span class="text-rose-600">{{ $message }}</span> @enderror
+                        <div class="flex justify-end gap-2">
+                            <button type="button" wire:click="cancelReverseSale" class="px-3 py-1.5 rounded border border-slate-300 bg-white font-semibold">Cancelar</button>
+                            <button type="submit" class="px-3 py-1.5 rounded bg-amber-600 text-white font-semibold">Confirmar Reverso</button>
+                        </div>
+                    </form>
+                @endif
+
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left">
+                        <thead class="bg-slate-50 text-slate-500 uppercase">
+                            <tr>
+                                <th class="px-3 py-2">Ticket</th>
+                                <th class="px-3 py-2">Hora</th>
+                                <th class="px-3 py-2">Total</th>
+                                <th class="px-3 py-2">Estado</th>
+                                <th class="px-3 py-2 text-right">Acción</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            @forelse($sessionSales as $ss)
+                                <tr>
+                                    <td class="px-3 py-2 font-mono font-bold">{{ $ss->invoice_number }}</td>
+                                    <td class="px-3 py-2 text-slate-500">{{ $ss->sold_at->format('H:i') }}</td>
+                                    <td class="px-3 py-2 font-semibold">{{ \App\Support\CurrencyHelper::format((float)$ss->total_usd, $currency, $rate) }}</td>
+                                    <td class="px-3 py-2">
+                                        @if($ss->isReversed())
+                                            <span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-bold text-[10px]">REVERSADA</span>
+                                        @else
+                                            <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold text-[10px]">COMPLETADA</span>
+                                        @endif
+                                    </td>
+                                    <td class="px-3 py-2 text-right">
+                                        @if(!$ss->isReversed())
+                                            <button type="button" wire:click="startReverseSale({{ $ss->id }})" class="px-2.5 py-1 rounded bg-amber-100 text-amber-800 hover:bg-amber-200 font-semibold">
+                                                Reversar
+                                            </button>
+                                        @endif
+                                    </td>
+                                </tr>
+                            @empty
+                                <tr><td colspan="5" class="px-3 py-6 text-center text-slate-400">Sin ventas en esta sesión aún.</td></tr>
+                            @endforelse
+                        </tbody>
+                    </table>
                 </div>
             </div>
         </div>

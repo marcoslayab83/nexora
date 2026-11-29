@@ -18,6 +18,7 @@ class User extends Authenticatable
         'email',
         'password',
         'role',
+        'can_manage_inventory_movements',
         'is_active',
     ];
 
@@ -31,6 +32,7 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'can_manage_inventory_movements' => 'boolean',
             'is_active' => 'boolean',
         ];
     }
@@ -43,6 +45,13 @@ class User extends Authenticatable
     public function isSupervisorOrAbove(): bool
     {
         return in_array($this->role, ['admin', 'supervisor'], true);
+    }
+
+    public function canAccessInventoryMovements(): bool
+    {
+        return $this->isSupervisorOrAbove()
+            || $this->role === 'inventory'
+            || (bool) $this->can_manage_inventory_movements;
     }
 
     public function cashSessions(): HasMany

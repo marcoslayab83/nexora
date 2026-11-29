@@ -12,6 +12,7 @@ use App\Models\Sale;
 use App\Services\CashService;
 use App\Services\EvolutionApiService;
 use App\Services\PosCheckoutService;
+use App\Services\SaleManagementService;
 use App\Support\CurrencyHelper;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
@@ -58,6 +59,13 @@ class PosTerminal extends Component
     public ?int $customer_id = null;
 
     public string $channel = 'pos';
+
+    // Quick reversal modal for open cash session
+    public bool $showSessionSalesModal = false;
+
+    public ?int $reversingSaleId = null;
+
+    public string $reversalReason = '';
 
     public function mount(): void
     {
@@ -343,6 +351,36 @@ class PosTerminal extends Component
         );
     }
 
+    public function startReverseSale(int $saleId): void
+    {
+        $this->reversingSaleId = $saleId;
+        $this->reversalReason = '';
+    }
+
+    public function cancelReverseSale(): void
+    {
+        $this->reversingSaleId = null;
+        $this->reversalReason = '';
+    }
+
+    public function confirmReverseSale(SaleManagementService $saleManagement): void
+    {
+        $this->validate([
+            'reversalReason' => ['required', 'string', 'min:3', 'max:255'],
+        ]);
+
+        try {
+            $sale = Sale::query()->findOrFail($this->reversingSaleId);
+            $reversed = $saleManagement->reverseSale($sale, (int) Auth::id(), $this->reversalReason);
+
+            $this->reversingSaleId = null;
+            $this->reversalReason = '';
+            $this->dispatch('notify', type: 'success', message: "Venta {$reversed->invoice_number} reversada y devuelta al inventario.");
+        } catch (\Throwable $e) {
+            $this->dispatch('notify', type: 'error', message: $e->getMessage());
+        }
+    }
+
     public function render(CashService $cashService)
     {
         $openSession = $cashService->anyOpenSession();
@@ -391,6 +429,9 @@ class PosTerminal extends Component
             'selectedCombo' => $this->selectedComboId ? Combo::query()->with('slots.options.product')->find($this->selectedComboId) : null,
             'lastSale' => $this->lastSaleId ? Sale::query()->with(['items.comboSelections', 'payments.paymentMethod', 'user', 'customer'])->find($this->lastSaleId) : null,
             'customers' => Customer::query()->orderBy('name')->orderBy('phone')->get(),
+            'sessionSales' => $openSession
+                ? Sale::query()->where('cash_session_id', $openSession->id)->with(['customer', 'items'])->latest('sold_at')->limit(20)->get()
+                : collect(),
         ]);
     }
 }

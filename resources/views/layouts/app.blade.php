@@ -31,12 +31,17 @@
                         <a href="{{ route('dashboard') }}" class="flex items-center gap-2.5 px-3 py-2 rounded-lg {{ request()->routeIs('dashboard') ? 'bg-indigo-600 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800' }}">
                             <span>Panel General</span>
                         </a>
-                        <a href="{{ route('pos') }}" class="flex items-center gap-2.5 px-3 py-2 rounded-lg {{ request()->routeIs('pos') ? 'bg-indigo-600 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800' }}">
-                            <span>Punto de Venta (POS)</span>
-                        </a>
-                        <a href="{{ route('cash') }}" class="flex items-center gap-2.5 px-3 py-2 rounded-lg {{ request()->routeIs('cash') ? 'bg-indigo-600 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800' }}">
-                            <span>Control de Caja</span>
-                        </a>
+                        @if(auth()->user()->role !== 'inventory')
+                            <a href="{{ route('pos') }}" class="flex items-center gap-2.5 px-3 py-2 rounded-lg {{ request()->routeIs('pos') ? 'bg-indigo-600 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800' }}">
+                                <span>Punto de Venta (POS)</span>
+                            </a>
+                            <a href="{{ route('cash') }}" class="flex items-center gap-2.5 px-3 py-2 rounded-lg {{ request()->routeIs('cash') ? 'bg-indigo-600 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800' }}">
+                                <span>Control de Caja</span>
+                            </a>
+                            <a href="{{ route('invoices') }}" class="flex items-center gap-2.5 px-3 py-2 rounded-lg {{ request()->routeIs('invoices') ? 'bg-indigo-600 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800' }}">
+                                <span>Facturas & Reversos</span>
+                            </a>
+                        @endif
                         @if(auth()->user()->isSupervisorOrAbove() || auth()->user()->role === 'kitchen')
                             <a href="{{ route('production') }}" class="flex items-center gap-2.5 px-3 py-2 rounded-lg {{ request()->routeIs('production') ? 'bg-indigo-600 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800' }}">
                                 <span>Producción (Lotes)</span>
@@ -64,25 +69,32 @@
                 </div>
                 @endif
 
-                @if(auth()->user()->isSupervisorOrAbove() || auth()->user()->role === 'kitchen')
+                @if(auth()->user()->isSupervisorOrAbove() || auth()->user()->role === 'kitchen' || auth()->user()->canAccessInventoryMovements())
                 <div>
                     <div class="px-3 mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Inventario y Costos</div>
                     <div class="space-y-1">
-                        <a href="{{ route('raw-materials') }}" class="flex items-center gap-2.5 px-3 py-2 rounded-lg {{ request()->routeIs('raw-materials') ? 'bg-indigo-600 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800' }}">
-                            <span>Materia Prima & Kardex</span>
-                        </a>
-                        <a href="{{ route('purchases') }}" class="flex items-center gap-2.5 px-3 py-2 rounded-lg {{ request()->routeIs('purchases') ? 'bg-indigo-600 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800' }}">
-                            <span>Compras & Proveedores</span>
-                        </a>
-                        <a href="{{ route('sub-recipes') }}" class="flex items-center gap-2.5 px-3 py-2 rounded-lg {{ request()->routeIs('sub-recipes') ? 'bg-indigo-600 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800' }}">
-                            <span>Sub-Recetas (Masa/Relleno)</span>
-                        </a>
-                        <a href="{{ route('products') }}" class="flex items-center gap-2.5 px-3 py-2 rounded-lg {{ request()->routeIs('products') ? 'bg-indigo-600 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800' }}">
-                            <span>Productos & Márgenes</span>
-                        </a>
-                        <a href="{{ route('combos') }}" class="flex items-center gap-2.5 px-3 py-2 rounded-lg {{ request()->routeIs('combos') ? 'bg-indigo-600 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800' }}">
-                            <span>Combos Mixtos</span>
-                        </a>
+                        @if(auth()->user()->canAccessInventoryMovements())
+                            <a href="{{ route('inventory.movements') }}" class="flex items-center gap-2.5 px-3 py-2 rounded-lg {{ request()->routeIs('inventory.movements') ? 'bg-amber-600 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800' }}">
+                                <span>Movimientos de Inventario</span>
+                            </a>
+                        @endif
+                        @if(auth()->user()->isSupervisorOrAbove() || auth()->user()->role === 'kitchen')
+                            <a href="{{ route('raw-materials') }}" class="flex items-center gap-2.5 px-3 py-2 rounded-lg {{ request()->routeIs('raw-materials') ? 'bg-indigo-600 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800' }}">
+                                <span>Materia Prima & Kardex</span>
+                            </a>
+                            <a href="{{ route('purchases') }}" class="flex items-center gap-2.5 px-3 py-2 rounded-lg {{ request()->routeIs('purchases') ? 'bg-indigo-600 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800' }}">
+                                <span>Compras & Proveedores</span>
+                            </a>
+                            <a href="{{ route('sub-recipes') }}" class="flex items-center gap-2.5 px-3 py-2 rounded-lg {{ request()->routeIs('sub-recipes') ? 'bg-indigo-600 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800' }}">
+                                <span>Sub-Recetas (Masa/Relleno)</span>
+                            </a>
+                            <a href="{{ route('products') }}" class="flex items-center gap-2.5 px-3 py-2 rounded-lg {{ request()->routeIs('products') ? 'bg-indigo-600 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800' }}">
+                                <span>Productos & Márgenes</span>
+                            </a>
+                            <a href="{{ route('combos') }}" class="flex items-center gap-2.5 px-3 py-2 rounded-lg {{ request()->routeIs('combos') ? 'bg-indigo-600 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800' }}">
+                                <span>Combos Mixtos</span>
+                            </a>
+                        @endif
                     </div>
                 </div>
                 @endif
@@ -92,7 +104,7 @@
                     <div class="px-3 mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Gerencia</div>
                     <div class="space-y-1">
                         <a href="{{ route('reports') }}" class="flex items-center gap-2.5 px-3 py-2 rounded-lg {{ request()->routeIs('reports') ? 'bg-indigo-600 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800' }}">
-                            <span>Rentabilidad Real</span>
+                            <span>Reportes Operativos</span>
                         </a>
                         <a href="{{ route('settings') }}" class="flex items-center gap-2.5 px-3 py-2 rounded-lg {{ request()->routeIs('settings') ? 'bg-indigo-600 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800' }}">
                             <span>Configuración & Pagos</span>

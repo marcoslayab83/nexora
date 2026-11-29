@@ -46,6 +46,8 @@ class SettingsManager extends Component
 
     public string $user_role = 'cashier';
 
+    public bool $user_can_inventory_movements = false;
+
     // Edit user modal
     public bool $showEditUserModal = false;
 
@@ -58,6 +60,8 @@ class SettingsManager extends Component
     public string $edit_user_password = '';
 
     public string $edit_user_role = 'cashier';
+
+    public bool $edit_user_can_inventory_movements = false;
 
     public bool $edit_user_active = true;
 
@@ -149,7 +153,7 @@ class SettingsManager extends Component
             'user_name' => ['required', 'string', 'max:120'],
             'user_email' => ['required', 'email', 'unique:users,email'],
             'user_password' => ['required', 'string', 'min:6'],
-            'user_role' => ['required', 'in:admin,supervisor,cashier,kitchen'],
+            'user_role' => ['required', 'in:admin,supervisor,cashier,kitchen,inventory'],
         ]);
 
         User::query()->create([
@@ -157,10 +161,11 @@ class SettingsManager extends Component
             'email' => $this->user_email,
             'password' => Hash::make($this->user_password),
             'role' => $this->user_role,
+            'can_manage_inventory_movements' => $this->user_can_inventory_movements || $this->user_role === 'inventory',
             'is_active' => true,
         ]);
 
-        $this->reset(['user_name', 'user_email', 'user_password']);
+        $this->reset(['user_name', 'user_email', 'user_password', 'user_can_inventory_movements']);
         $this->dispatch('notify', type: 'success', message: 'Usuario creado correctamente.');
     }
 
@@ -184,6 +189,7 @@ class SettingsManager extends Component
         $this->edit_user_email = $user->email;
         $this->edit_user_password = '';
         $this->edit_user_role = $user->role;
+        $this->edit_user_can_inventory_movements = (bool) $user->can_manage_inventory_movements;
         $this->edit_user_active = (bool) $user->is_active;
         $this->showEditUserModal = true;
     }
@@ -196,7 +202,7 @@ class SettingsManager extends Component
             'edit_user_name' => ['required', 'string', 'max:120'],
             'edit_user_email' => ['required', 'email', 'unique:users,email,'.$user->id],
             'edit_user_password' => ['nullable', 'string', 'min:6'],
-            'edit_user_role' => ['required', 'in:admin,supervisor,cashier,kitchen'],
+            'edit_user_role' => ['required', 'in:admin,supervisor,cashier,kitchen,inventory'],
         ]);
 
         if ($user->id === Auth::id() && (! $this->edit_user_active || $this->edit_user_role !== 'admin')) {
@@ -209,6 +215,7 @@ class SettingsManager extends Component
             'name' => $this->edit_user_name,
             'email' => $this->edit_user_email,
             'role' => $this->edit_user_role,
+            'can_manage_inventory_movements' => $this->edit_user_can_inventory_movements || $this->edit_user_role === 'inventory',
             'is_active' => $this->edit_user_active,
         ];
 

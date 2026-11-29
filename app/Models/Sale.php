@@ -26,6 +26,9 @@ class Sale extends Model
         'status',
         'notes',
         'sold_at',
+        'reversed_at',
+        'reversed_by',
+        'reversal_reason',
     ];
 
     protected function casts(): array
@@ -41,6 +44,7 @@ class Sale extends Model
             'change_bs' => 'decimal:2',
             'change_usd' => 'decimal:2',
             'sold_at' => 'datetime',
+            'reversed_at' => 'datetime',
         ];
     }
 
@@ -67,5 +71,15 @@ class Sale extends Model
     public function payments(): HasMany
     {
         return $this->hasMany(SalePayment::class);
+    }
+
+    public function reversedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'reversed_by');
+    }
+
+    public function isReversed(): bool
+    {
+        return $this->status === 'reversed';
     }
 }

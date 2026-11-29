@@ -13,6 +13,7 @@ class InventoryMovement extends Model
         'inventoriable_type',
         'inventoriable_id',
         'movement_type',
+        'reason_category',
         'qty_delta',
         'unit_cost_usd',
         'stock_before',

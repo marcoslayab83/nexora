@@ -1,0 +1,378 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Livewire\Inventory\InventoryMovementsManager;
+use App\Livewire\Pos\PosTerminal;
+use App\Livewire\Purchases\PurchaseManager;
+use App\Livewire\Reports\ProfitabilityReport;
+use App\Livewire\Sales\InvoicesManager;
+use App\Livewire\Settings\SettingsManager;
+use App\Models\BusinessAgentSetting;
+use App\Models\CashRegister;
+use App\Models\Customer;
+use App\Models\InventoryMovement;
+use App\Models\PaymentMethod;
+use App\Models\Product;
+use App\Models\Purchase;
+use App\Models\RawMaterial;
+use App\Models\Sale;
+use App\Models\Unit;
+use App\Models\User;
+use App\Services\CashService;
+use App\Services\PosCheckoutService;
+use App\Services\ProductionService;
+use App\Services\PurchaseService;
+use App\Services\SaleManagementService;
+use Database\Seeders\DatabaseSeeder;
+use DomainException;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+class NexoraEnhancementsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed(DatabaseSeeder::class);
+    }
+
+    public function test_bulk_csv_purchase_creates_new_products_and_raw_materials_on_the_fly(): void
+    {
+        $admin = User::query()->where('role', 'admin')->firstOrFail();
+        $this->actingAs($admin);
+
+        $csvPaste = "tipo;nombre;sku;unidad;cantidad;costo_unitario;precio_venta_usd\n"
+            ."raw_material;Azúcar Morena Especial;MP-AZUCAR-M;kg;10;1.20;\n"
+            ."product;Jugo Natural 350ml;BEB-JUGO350;und;12;0.60;1.25";
+
+        Livewire::test(PurchaseManager::class)
+            ->call('setEntryMode', 'csv')
+            ->set('csvPaste', $csvPaste)
+            ->call('parseBulkCsv')
+            ->set('invoice_number', 'FAC-BULK-100')
+            ->call('savePurchase')
+            ->assertHasNoErrors();
+
+        $newRm = RawMaterial::query()->where('sku', 'MP-AZUCAR-M')->first();
+        $newProd = Product::query()->where('sku', 'BEB-JUGO350')->first();
+
+        $this->assertNotNull($newRm);
+        $this->assertEquals(10000.0, (float) $newRm->stock_qty);
+        $this->assertNotNull($newProd);
+        $this->assertEquals(12.0, (float) $newProd->stock_qty);
+        $this->assertEquals(1.25, (float) $newProd->sale_price_usd);
+    }
+
+    public function test_ai_ocr_invoice_upload_parses_items_and_supplier(): void
+    {
+        $admin = User::query()->where('role', 'admin')->firstOrFail();
+        $this->actingAs($admin);
+
+        BusinessAgentSetting::query()->updateOrCreate(
+            ['branch_code' => 'main'],
+            [
+                'business_name' => 'Nexora Test',
+                'gratitude_greeting' => 'Hola',
+                'llm_provider' => 'openai',
+                'llm_api_key' => 'test-key-123',
+                'llm_model' => 'gpt-4o-mini',
+                'is_active' => true,
+            ]
+        );
+
+        Http::fake([
+            'https://api.openai.com/v1/chat/completions' => Http::response([
+                'choices' => [[
+                    'message' => [
+                        'content' => json_encode([
+                            'supplier_name' => 'Distribuidora Los Andes',
+                            'invoice_number' => 'FAC-OCR-777',
+                            'currency' => 'USD',
+                            'items' => [
+                                [
+                                    'name' => 'Refresco Cola 1.5L',
+                                    'sku' => 'BEB-COLA15',
+                                    'suggested_type' => 'product',
+                                    'unit_symbol' => 'und',
+                                    'qty' => 6,
+                                    'unit_cost' => 1.10,
+                                ],
+                            ],
+                        ]),
+                    ],
+                ]],
+            ], 200),
+        ]);
+
+        $fakeImage = UploadedFile::fake()->image('factura.jpg', 400, 400);
+
+        Livewire::test(PurchaseManager::class)
+            ->call('setEntryMode', 'ocr')
+            ->set('invoiceFile', $fakeImage)
+            ->call('analyzeInvoiceWithAi')
+            ->assertSet('invoice_number', 'FAC-OCR-777')
+            ->assertSet('supplier_name_override', 'Distribuidora Los Andes')
+            ->call('savePurchase')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('purchases', ['invoice_number' => 'FAC-OCR-777']);
+        $this->assertDatabaseHas('products', ['sku' => 'BEB-COLA15', 'stock_qty' => 6]);
+    }
+
+    public function test_admin_can_edit_and_delete_purchase_invoice_reverting_stock_and_cost(): void
+    {
+        $admin = User::query()->where('role', 'admin')->firstOrFail();
+        $carne = RawMaterial::query()->where('sku', 'MP-CARNE')->firstOrFail();
+        $kg = Unit::query()->where('symbol', 'kg')->firstOrFail();
+        $initialStock = (float) $carne->stock_qty;
+
+        /** @var PurchaseService $purchaseService */
+        $purchaseService = app(PurchaseService::class);
+        $purchase = $purchaseService->createPurchase([
+            'invoice_number' => 'FAC-EDIT-1',
+            'currency' => 'USD',
+            'exchange_rate_bs' => 45.5,
+        ], [[
+            'purchasable_type' => 'raw_material',
+            'purchasable_id' => $carne->id,
+            'unit_id' => $kg->id,
+            'qty_purchased' => 5,
+            'unit_cost_original' => 8.00,
+        ]], $admin->id);
+
+        $carne->refresh();
+        $this->assertEquals($initialStock + 5000.0, (float) $carne->stock_qty);
+
+        $this->actingAs($admin);
+        Livewire::test(PurchaseManager::class)
+            ->call('openEditPurchase', $purchase->id)
+            ->set('edit_invoice_number', 'FAC-EDIT-1-MOD')
+            ->set('editItems.0.qty_purchased', '2')
+            ->call('saveEditedPurchase')
+            ->assertHasNoErrors();
+
+        $carne->refresh();
+        $this->assertEquals($initialStock + 2000.0, (float) $carne->stock_qty);
+        $this->assertDatabaseHas('purchases', ['id' => $purchase->id, 'invoice_number' => 'FAC-EDIT-1-MOD']);
+
+        Livewire::test(PurchaseManager::class)
+            ->call('deletePurchase', $purchase->id);
+
+        $carne->refresh();
+        $this->assertEquals($initialStock, (float) $carne->stock_qty);
+        $this->assertDatabaseMissing('purchases', ['id' => $purchase->id]);
+    }
+
+    public function test_sale_can_be_reversed_only_while_cash_session_is_open(): void
+    {
+        $cashier = User::query()->where('role', 'cashier')->firstOrFail();
+        $register = CashRegister::query()->firstOrFail();
+        $pastel = Product::query()->where('sku', 'PAS-CARNE')->firstOrFail();
+        $usdCash = PaymentMethod::query()->where('code', 'usd_cash')->firstOrFail();
+        $customer = Customer::query()->create(['name' => 'Cliente Test', 'phone' => '584141112233']);
+
+        $initialStock = (float) $pastel->stock_qty;
+
+        /** @var CashService $cashService */
+        $cashService = app(CashService::class);
+        $session = $cashService->openSession($register->id, $cashier->id, 100, 10);
+
+        /** @var PosCheckoutService $posService */
+        $posService = app(PosCheckoutService::class);
+        $sale = $posService->checkout(
+            $session,
+            $cashier->id,
+            [['item_type' => 'product', 'product_id' => $pastel->id, 'quantity' => 3]],
+            [['payment_method_id' => $usdCash->id, 'amount_original' => (float) $pastel->sale_price_usd * 3]],
+            0,
+            0,
+            0,
+            null,
+            $customer->id
+        );
+
+        $pastel->refresh();
+        $session->refresh();
+        $customer->refresh();
+        $this->assertEquals($initialStock - 3, (float) $pastel->stock_qty);
+        $this->assertEquals(1, $customer->total_orders);
+
+        $this->actingAs($cashier);
+        Livewire::test(PosTerminal::class)
+            ->call('startReverseSale', $sale->id)
+            ->set('reversalReason', 'Cliente desistió de la compra')
+            ->call('confirmReverseSale')
+            ->assertHasNoErrors();
+
+        $sale->refresh();
+        $pastel->refresh();
+        $session->refresh();
+        $customer->refresh();
+
+        $this->assertEquals('reversed', $sale->status);
+        $this->assertEquals($initialStock, (float) $pastel->stock_qty);
+        $this->assertEquals(10.0, (float) $session->expected_cash_usd);
+        $this->assertEquals(0, $customer->total_orders);
+
+        // Second sale on session, then close session -> reversal MUST fail
+        $sale2 = $posService->checkout(
+            $session,
+            $cashier->id,
+            [['item_type' => 'product', 'product_id' => $pastel->id, 'quantity' => 1]],
+            [['payment_method_id' => $usdCash->id, 'amount_original' => (float) $pastel->sale_price_usd]]
+        );
+        $cashService->closeSession($session, 100, 10 + (float) $pastel->sale_price_usd);
+
+        $this->expectException(DomainException::class);
+        app(SaleManagementService::class)->reverseSale($sale2, $cashier->id, 'Intento tarde');
+    }
+
+    public function test_admin_can_edit_and_delete_sale_invoice(): void
+    {
+        $admin = User::query()->where('role', 'admin')->firstOrFail();
+        $register = CashRegister::query()->firstOrFail();
+        $pastel = Product::query()->where('sku', 'PAS-POLLO')->firstOrFail();
+        $usdCash = PaymentMethod::query()->where('code', 'usd_cash')->firstOrFail();
+        $initialStock = (float) $pastel->stock_qty;
+
+        $session = app(CashService::class)->openSession($register->id, $admin->id, 0, 0);
+        $sale = app(PosCheckoutService::class)->checkout(
+            $session,
+            $admin->id,
+            [['item_type' => 'product', 'product_id' => $pastel->id, 'quantity' => 2]],
+            [['payment_method_id' => $usdCash->id, 'amount_original' => (float) $pastel->sale_price_usd * 2]]
+        );
+
+        $this->actingAs($admin);
+        Livewire::test(InvoicesManager::class)
+            ->call('openEditModal', $sale->id)
+            ->set('edit_invoice_number', 'NX-ADMIN-999')
+            ->set('edit_notes', 'Editada por admin')
+            ->call('saveEditedSale')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('sales', ['id' => $sale->id, 'invoice_number' => 'NX-ADMIN-999', 'notes' => 'Editada por admin']);
+
+        Livewire::test(InvoicesManager::class)
+            ->call('deleteSale', $sale->id);
+
+        $pastel->refresh();
+        $this->assertDatabaseMissing('sales', ['id' => $sale->id]);
+        $this->assertEquals($initialStock, (float) $pastel->stock_qty);
+    }
+
+    public function test_inventory_movements_role_and_assignable_permission(): void
+    {
+        $admin = User::query()->where('role', 'admin')->firstOrFail();
+        $cashier = User::query()->where('role', 'cashier')->firstOrFail();
+        $pastel = Product::query()->where('sku', 'PAS-QUESO')->firstOrFail();
+        $initialStock = (float) $pastel->stock_qty;
+
+        // Cashier without permission is blocked
+        $this->actingAs($cashier)
+            ->get(route('inventory.movements'))
+            ->assertForbidden();
+
+        // Admin assigns inventory movement permission to cashier
+        $this->actingAs($admin);
+        Livewire::test(SettingsManager::class)
+            ->call('editUser', $cashier->id)
+            ->set('edit_user_can_inventory_movements', true)
+            ->call('updateUser')
+            ->assertHasNoErrors();
+
+        $cashier->refresh();
+        $this->assertTrue($cashier->canAccessInventoryMovements());
+
+        // Now cashier can access and register an inventory exit with reason
+        $this->actingAs($cashier)
+            ->get(route('inventory.movements'))
+            ->assertOk();
+
+        Livewire::test(InventoryMovementsManager::class)
+            ->set('item_type', 'product')
+            ->set('item_id', $pastel->id)
+            ->set('direction', 'out')
+            ->set('reason_category', 'merma_vencimiento')
+            ->set('qty', '2')
+            ->set('notes', 'Merma de exhibición')
+            ->call('registerMovement')
+            ->assertHasNoErrors();
+
+        $pastel->refresh();
+        $this->assertEquals($initialStock - 2, (float) $pastel->stock_qty);
+        $this->assertDatabaseHas('inventory_movements', [
+            'inventoriable_type' => 'product',
+            'inventoriable_id' => $pastel->id,
+            'reason_category' => 'merma_vencimiento',
+            'user_id' => $cashier->id,
+        ]);
+
+        // Dedicated inventory role user can also access
+        $invUser = User::query()->create([
+            'name' => 'Encargado Almacen',
+            'email' => 'almacen@nexora.test',
+            'password' => 'secret123',
+            'role' => 'inventory',
+            'can_manage_inventory_movements' => true,
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($invUser)
+            ->get(route('inventory.movements'))
+            ->assertOk();
+    }
+
+    public function test_reports_module_supports_daily_weekly_monthly_and_csv_export(): void
+    {
+        $admin = User::query()->where('role', 'admin')->firstOrFail();
+        $register = CashRegister::query()->firstOrFail();
+        $pastel = Product::query()->where('sku', 'PAS-CARNE')->firstOrFail();
+        $usdCash = PaymentMethod::query()->where('code', 'usd_cash')->firstOrFail();
+        $kg = Unit::query()->where('symbol', 'kg')->firstOrFail();
+        $carne = RawMaterial::query()->where('sku', 'MP-CARNE')->firstOrFail();
+
+        $session = app(CashService::class)->openSession($register->id, $admin->id, 0, 0);
+        app(PosCheckoutService::class)->checkout(
+            $session,
+            $admin->id,
+            [['item_type' => 'product', 'product_id' => $pastel->id, 'quantity' => 2]],
+            [['payment_method_id' => $usdCash->id, 'amount_original' => (float) $pastel->sale_price_usd * 2]]
+        );
+
+        app(PurchaseService::class)->createPurchase([
+            'invoice_number' => 'FAC-REP-01',
+            'currency' => 'USD',
+            'exchange_rate_bs' => 45.5,
+        ], [[
+            'purchasable_type' => 'raw_material',
+            'purchasable_id' => $carne->id,
+            'unit_id' => $kg->id,
+            'qty_purchased' => 2,
+            'unit_cost_original' => 6.00,
+        ]], $admin->id);
+
+        app(ProductionService::class)->executeBatch($pastel, 10, 10, 1, $admin->id, 'Lote reporte');
+
+        $this->actingAs($admin);
+        Livewire::test(ProfitabilityReport::class)
+            ->call('setPeriodType', 'daily')
+            ->assertViewHas('salesCount', 1)
+            ->call('setActiveReport', 'purchases')
+            ->assertViewHas('purchasesCount', 1)
+            ->assertSee('FAC-REP-01')
+            ->call('setActiveReport', 'production')
+            ->assertViewHas('batchesCount', 1)
+            ->assertSee('LOTE-')
+            ->call('setPeriodType', 'weekly')
+            ->call('setPeriodType', 'monthly')
+            ->call('exportCsv')
+            ->assertFileDownloaded();
+    }
+}

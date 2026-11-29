@@ -32,6 +32,9 @@ class AuthController extends Controller
             if ($user && $user->role === 'cashier') {
                 return redirect()->intended(route('pos'));
             }
+            if ($user && $user->role === 'inventory') {
+                return redirect()->intended(route('inventory.movements'));
+            }
 
             return redirect()->intended(route('dashboard'));
         }

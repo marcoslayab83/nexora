@@ -1,0 +1,1274 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Diagrama de Flujo y Entrenamiento — NEXORA (Offline)</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --card-alt: #f1f5f9;
+      --border: #cbd5e1;
+      --border-soft: #e2e8f0;
+      --text: #0f172a;
+      --muted: #475569;
+      --primary: #4f46e5;
+      --primary-soft: #eef2ff;
+      --primary-text: #ffffff;
+      --success: #059669;
+      --success-soft: #ecfdf5;
+      --warning: #d97706;
+      --warning-soft: #fffbeb;
+      --error: #dc2626;
+      --error-soft: #fef2f2;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+    }
+
+    body.dark {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-alt: #0b1220;
+      --border: #334155;
+      --border-soft: #293548;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --primary: #6366f1;
+      --primary-soft: rgba(99, 102, 241, 0.16);
+      --primary-text: #ffffff;
+      --success: #10b981;
+      --success-soft: rgba(16, 185, 129, 0.14);
+      --warning: #f59e0b;
+      --warning-soft: rgba(245, 158, 11, 0.14);
+      --error: #f87171;
+      --error-soft: rgba(248, 113, 113, 0.14);
+      --shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 20px 16px 40px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .container {
+      max-width: 1180px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border-soft);
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: var(--shadow);
+    }
+
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .badge-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+
+    .brand-pill {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      background: var(--primary);
+      color: var(--primary-text);
+    }
+
+    .eyebrow {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+
+    h1 {
+      margin: 0 0 4px;
+      font-size: 22px;
+      line-height: 1.25;
+    }
+
+    h2 {
+      margin: 0;
+      font-size: 17px;
+    }
+
+    h3 {
+      margin: 0;
+      font-size: 18px;
+      line-height: 1.3;
+    }
+
+    .subtitle {
+      margin: 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      padding: 8px 13px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .btn:hover {
+      background: var(--card-alt);
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: var(--primary-text);
+      border-color: var(--primary);
+    }
+
+    .btn-primary:hover {
+      opacity: 0.92;
+      background: var(--primary);
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .tab-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      padding: 9px 14px;
+      border-radius: 11px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .tab-btn:hover {
+      background: var(--card-alt);
+    }
+
+    .tab-btn.active {
+      background: var(--primary);
+      color: var(--primary-text);
+      border-color: var(--primary);
+    }
+
+    .main-grid {
+      display: grid;
+      grid-template-columns: 1.3fr 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+
+    @media (max-width: 920px) {
+      .main-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border-soft);
+      margin-bottom: 12px;
+    }
+
+    .pill-info {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 8px;
+      background: var(--card-alt);
+      border: 1px solid var(--border-soft);
+      color: var(--text);
+      white-space: nowrap;
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 14px;
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    .dot-square { border-radius: 3px; }
+    .dot-circle { border-radius: 999px; }
+    .dot-action { background: var(--primary); }
+    .dot-decision { background: var(--warning); }
+    .dot-system { background: var(--success); }
+
+    .connector-v {
+      width: 2px;
+      height: 22px;
+      margin: 0 auto;
+      background: var(--border);
+      position: relative;
+    }
+
+    .connector-v::after {
+      content: '';
+      position: absolute;
+      bottom: -1px;
+      left: -4px;
+      border-left: 5px solid transparent;
+      border-right: 5px solid transparent;
+      border-top: 6px solid var(--border);
+    }
+
+    .node-btn {
+      width: 100%;
+      text-align: left;
+      padding: 13px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border-soft);
+      background: var(--card-alt);
+      color: var(--text);
+      cursor: pointer;
+      transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+    }
+
+    .node-btn:hover {
+      transform: translateY(-1px);
+      border-color: var(--border);
+    }
+
+    .node-btn.selected {
+      border: 2px solid var(--primary);
+      background: var(--primary-soft);
+    }
+
+    .node-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .node-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      font-weight: 700;
+    }
+
+    .owner-tag {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--card);
+      border: 1px solid var(--border-soft);
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .node-summary {
+      margin: 5px 0 0 18px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .branch-box {
+      border: 1px dashed var(--border);
+      border-radius: 14px;
+      padding: 12px;
+    }
+
+    .branch-label {
+      text-align: center;
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+
+    .branch-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    @media (max-width: 640px) {
+      .branch-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .inspector {
+      position: sticky;
+      top: 16px;
+    }
+
+    .meta-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 12px 0;
+    }
+
+    .chip {
+      font-size: 12px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      background: var(--card-alt);
+      border: 1px solid var(--border-soft);
+    }
+
+    .chip strong {
+      color: var(--muted);
+    }
+
+    .detail-block-title {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin: 12px 0 6px;
+    }
+
+    .action-list {
+      margin: 0;
+      padding-left: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 13px;
+    }
+
+    .callout {
+      border-radius: 12px;
+      padding: 12px 13px;
+      margin-top: 12px;
+      border: 1px solid var(--border-soft);
+    }
+
+    .callout-success {
+      background: var(--success-soft);
+    }
+
+    .callout-error {
+      background: var(--error-soft);
+    }
+
+    .callout-title {
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-bottom: 4px;
+    }
+
+    .callout-success .callout-title { color: var(--success); }
+    .callout-error .callout-title { color: var(--error); }
+
+    .callout p {
+      margin: 0;
+      font-size: 12.5px;
+    }
+
+    .inspector-footer {
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border-soft);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+    }
+
+    .roles-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 12px;
+      margin-top: 12px;
+    }
+
+    @media (max-width: 1080px) {
+      .roles-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    @media (max-width: 560px) {
+      .roles-grid { grid-template-columns: 1fr; }
+    }
+
+    .role-card {
+      background: var(--card-alt);
+      border: 1px solid var(--border-soft);
+      border-radius: 12px;
+      padding: 13px;
+      font-size: 12.5px;
+    }
+
+    .role-name {
+      font-size: 14px;
+      font-weight: 800;
+      margin-bottom: 4px;
+    }
+
+    .role-card ul {
+      margin: 8px 0 0;
+      padding-left: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    /* Full Manual View (for printing all flows at once) */
+    .full-manual-flow {
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 2px solid var(--border-soft);
+    }
+
+    .manual-step {
+      border: 1px solid var(--border-soft);
+      background: var(--card-alt);
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin-bottom: 10px;
+      break-inside: avoid;
+    }
+
+    .hidden { display: none !important; }
+
+    @media print {
+      body { background: #ffffff !important; color: #0f172a !important; padding: 0; }
+      .no-print { display: none !important; }
+      .card { box-shadow: none; border: 1px solid #cbd5e1; break-inside: avoid; }
+      .inspector { position: static; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- Header -->
+    <header class="card header">
+      <div>
+        <div class="badge-row">
+          <span class="brand-pill">NEXORA</span>
+          <span class="eyebrow">Guía Visual Portátil (Sin Internet)</span>
+        </div>
+        <h1>Diagramas de Flujo Operativo para el Personal</h1>
+        <p class="subtitle">
+          Funciona sin conexión en cualquier PC. Elige un rol y haz clic en cada paso para ver qué hacer, qué hace Nexora y qué errores evitar.
+        </p>
+      </div>
+      <div class="btn-group no-print">
+        <button class="btn" id="toggle-manual-btn" onclick="toggleFullManual()">Ver Manual Completo</button>
+        <button class="btn" onclick="toggleTheme()">Modo Claro / Oscuro</button>
+        <button class="btn btn-primary" onclick="window.print()">Imprimir / Guardar PDF</button>
+      </div>
+    </header>
+
+    <!-- Interactive View -->
+    <div id="interactive-view">
+      <nav class="tabs no-print" id="tabs-nav" aria-label="Flujos por rol"></nav>
+
+      <div class="main-grid" style="margin-top: 14px;">
+        <!-- Left: Diagram -->
+        <section class="card">
+          <div class="section-head">
+            <div>
+              <h2 id="flow-title"></h2>
+              <p id="flow-subtitle" class="subtitle"></p>
+            </div>
+            <span id="flow-roles" class="pill-info"></span>
+          </div>
+
+          <div class="legend">
+            <span class="legend-item"><span class="dot dot-square dot-action"></span>Acción Operativa</span>
+            <span class="legend-item"><span class="dot dot-circle dot-decision"></span>Validación / Decisión</span>
+            <span class="legend-item"><span class="dot dot-square dot-system"></span>Proceso Automático Nexora</span>
+          </div>
+
+          <div id="flow-diagram"></div>
+        </section>
+
+        <!-- Right: Step Detail -->
+        <aside class="card inspector">
+          <div class="section-head">
+            <span class="eyebrow">Detalle del Paso</span>
+            <span id="detail-badge" class="pill-info"></span>
+          </div>
+
+          <h3 id="detail-title"></h3>
+
+          <div class="meta-chips">
+            <span class="chip"><strong>Módulo:</strong> <span id="detail-module"></span></span>
+            <span class="chip"><strong>Responsable:</strong> <span id="detail-owner"></span></span>
+          </div>
+
+          <div class="detail-block-title">¿Qué debe hacer el personal?</div>
+          <ul id="detail-actions" class="action-list"></ul>
+
+          <div class="callout callout-success">
+            <div class="callout-title">¿Qué hace Nexora automáticamente?</div>
+            <p id="detail-system"></p>
+          </div>
+
+          <div class="callout callout-error">
+            <div class="callout-title">Regla de Oro / Error a Evitar</div>
+            <p id="detail-rule"></p>
+          </div>
+
+          <div class="inspector-footer no-print">
+            <button class="btn" id="prev-step-btn" onclick="navigateStep(-1)">← Paso anterior</button>
+            <span id="step-counter" style="color: var(--muted); font-family: monospace;"></span>
+            <button class="btn" id="next-step-btn" onclick="navigateStep(1)">Siguiente paso →</button>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <!-- Printable Full Manual View (all flows expanded) -->
+    <section id="full-manual-view" class="card hidden">
+      <div class="section-head">
+        <div>
+          <h2>Manual Completo de Flujos Nexora (Todos los Roles)</h2>
+          <p class="subtitle">Vista expandida ideal para imprimir en PDF o entregar como guía impresa.</p>
+        </div>
+        <button class="btn no-print" onclick="toggleFullManual()">Volver a Diagrama Interactivo</button>
+      </div>
+      <div id="full-manual-content"></div>
+    </section>
+
+    <!-- Role Matrix -->
+    <section class="card">
+      <h2>Resumen Rápido de Responsabilidades por Rol</h2>
+      <div class="roles-grid">
+        <div class="role-card">
+          <div class="role-name" style="color: var(--primary);">Cajero (cashier)</div>
+          <p class="subtitle">Atención en tienda, reversos en turno y cierre WhatsApp.</p>
+          <ul>
+            <li>Abrir y cerrar su turno en <strong>Control de Caja</strong>.</li>
+            <li>Facturar productos y combos en <strong>POS</strong>.</li>
+            <li>Reversar ventas solo de su <strong>caja abierta</strong> (POS o <strong>Facturas</strong>).</li>
+            <li>Validar referencias bancarias en <strong>Bandeja WhatsApp</strong>.</li>
+          </ul>
+        </div>
+        <div class="role-card">
+          <div class="role-name" style="color: var(--success);">Cocina (kitchen)</div>
+          <p class="subtitle">Compras masivas, recetas y producción.</p>
+          <ul>
+            <li>Cargar facturas en <strong>Compras</strong> (Tabla, CSV o IA OCR).</li>
+            <li>Controlar stock y ajustes en <strong>Materia Prima &amp; Kardex</strong>.</li>
+            <li>Mantener <strong>Sub-Recetas</strong>, <strong>Productos</strong> y <strong>Combos</strong>.</li>
+            <li>Ejecutar lotes y merma en <strong>Producción</strong>.</li>
+          </ul>
+        </div>
+        <div class="role-card">
+          <div class="role-name" style="color: #0284c7;">Almacén / Inventario (inventory)</div>
+          <p class="subtitle">Rol fijo o permiso asignable a otros usuarios.</p>
+          <ul>
+            <li>Acceder a <strong>Movimientos de Inventario</strong>.</li>
+            <li>Registrar entradas y salidas de <strong>Productos</strong> y <strong>Materia Prima</strong>.</li>
+            <li>Clasificar causas (merma, consumo interno, cortesía, cuadre).</li>
+            <li>Auditar el Kardex general por filtros.</li>
+          </ul>
+        </div>
+        <div class="role-card">
+          <div class="role-name" style="color: var(--warning);">Supervisor (supervisor)</div>
+          <p class="subtitle">Control operativo, IA y reportes.</p>
+          <ul>
+            <li>Todo lo de Caja, Cocina, Inventario y WhatsApp.</li>
+            <li>Configurar perfil, saludo y delivery en <strong>Agente IA</strong>.</li>
+            <li>Sacar reportes diarios/semanales/mensuales en <strong>Reportes</strong> y exportar CSV/PDF.</li>
+            <li>Ajustar tasa BCV y métodos en <strong>Configuración</strong>.</li>
+          </ul>
+        </div>
+        <div class="role-card">
+          <div class="role-name">Administrador (admin)</div>
+          <p class="subtitle">Gobierno total y edición contable.</p>
+          <ul>
+            <li>Acceso total a todos los módulos.</li>
+            <li><strong>Editar o eliminar facturas</strong> de Compra y de Venta.</li>
+            <li>Crear usuarios y asignar rol/permiso de <strong>Mov. Inventario</strong>.</li>
+            <li>Definir costeo y conectar Evolution API.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    const FLOWS = [
+      {
+        id: 'overview',
+        tab: '1. Ciclo Completo del Día',
+        title: 'Ciclo Operativo Completo de Nexora',
+        subtitle: 'Visión general de cómo se conectan compras, cocina, caja, POS y WhatsApp durante el día.',
+        roles: 'Todo el equipo',
+        steps: [
+          {
+            id: 'ov-1',
+            kind: 'decision',
+            title: '1. Inicio del Día: Tasa BCV y Apertura de Caja',
+            summary: 'Sincronizar tasa BCV en barra superior y abrir sesión en Control de Caja.',
+            module: 'Barra Superior + Control de Caja (/caja)',
+            owner: 'Supervisor o Cajero',
+            actions: [
+              'Verificar la tasa BCV vigente en la barra superior (sincronizar o ajustar manualmente si aplica).',
+              'Entrar a Control de Caja (/caja), elegir la caja registradora y contar el fondo inicial en Bs. y USD.',
+              'Abrir la jornada de caja.'
+            ],
+            system: 'Guarda la tasa activa para todas las conversiones USD/VES y habilita el POS y la aprobación de pedidos WhatsApp.',
+            rule: 'Sin una caja abierta, Nexora bloqueará cualquier cobro en POS o aprobación de pedidos de WhatsApp.'
+          },
+          {
+            id: 'ov-2',
+            kind: 'action',
+            title: '2. Abastecimiento y Producción (Cocina)',
+            summary: 'Cargar compras de insumos y fabricar lotes de productos.',
+            module: 'Compras (/compras) y Producción (/produccion)',
+            owner: 'Cocina / Supervisor',
+            actions: [
+              'Si llegó mercancía o materia prima, registrar la factura en Compras usando Tabla Rápida, CSV/Excel o Lectura IA (Foto/PDF), creando artículos nuevos al vuelo si faltan.',
+              'En Producción, seleccionar el producto manufacturado y revisar si hay suficiente stock de Masa y Relleno.',
+              'Hornear/preparar el lote y registrar unidades producidas y merma.'
+            ],
+            system: 'Las compras actualizan costos en cascada. La producción descuenta materia prima del Kardex y suma stock de productos listos para vender.',
+            rule: 'Nunca vendas productos manufacturados sin haber ejecutado su lote de producción, o dará error de stock insuficiente.'
+          },
+          {
+            id: 'ov-3',
+            kind: 'branch',
+            title: '3. Canales de Venta Simultáneos',
+            summary: 'Atención presencial en tienda (POS) y pedidos remotos por WhatsApp + Agente IA.',
+            branches: [
+              {
+                id: 'ov-3a',
+                kind: 'action',
+                title: '3A. Venta Presencial en POS',
+                summary: 'Productos o combos mixtos + pagos mixtos USD/Bs.',
+                module: 'Punto de Venta (/pos)',
+                owner: 'Cajero',
+                actions: [
+                  'Agregar productos o armar combos eligiendo los sabores en cada sección.',
+                  'Registrar uno o varios métodos de pago (Bs. o USD) y su referencia si es digital.',
+                  'Cobrar, entregar vuelto si aplica y enviar ticket por WhatsApp si el cliente está asignado.'
+                ],
+                system: 'Descuenta inventario exacto (incluso los productos dentro del combo), suma a la caja y registra la utilidad real de esa venta.',
+                rule: 'Verifica siempre la referencia antes de confirmar pagos electrónicos.'
+              },
+              {
+                id: 'ov-3b',
+                kind: 'decision',
+                title: '3B. Venta WhatsApp (IA + Validación)',
+                summary: 'Bot atiende → tienda valida pago → despacho a delivery.',
+                module: 'Bandeja WhatsApp (/whatsapp)',
+                owner: 'Cajero / Supervisor',
+                actions: [
+                  'El Agente IA toma el pedido, solicita datos de delivery y recibe el comprobante de pago.',
+                  'Cuando aparezca el indicador de aprobación pendiente, revisar el chat.',
+                  'Verificar en el banco el pago recibido, ajustar datos si es necesario y pulsar "Autorizar y Despachar".'
+                ],
+                system: 'Factura la venta en POS/Caja, descuenta inventario, avisa al cliente que su pago fue aprobado y envía los datos al WhatsApp del delivery.',
+                rule: 'El Agente IA nunca descuenta inventario ni llama al delivery por sí solo: siempre requiere aprobación humana.'
+              }
+            ]
+          },
+          {
+            id: 'ov-4',
+            kind: 'system',
+            title: '4. Movimientos de Inventario, Cierre y Reportes',
+            summary: 'Registro de mermas/cortesías, arqueo de caja y reportes diarios/semanales/mensuales.',
+            module: 'Movimientos (/movimientos-inventario), Caja (/caja) y Reportes (/reportes)',
+            owner: 'Almacén / Cajero / Gerencia',
+            actions: [
+              'El personal autorizado registra en Movimientos de Inventario cualquier salida o entrada de productos/insumos por merma, consumo interno, cortesía o cuadre.',
+              'Contar el efectivo físico en Bs. y USD y cerrar la caja en Control de Caja.',
+              'Gerencia revisa en Reportes los informes Diario, Semanal o Mensual de Ventas, Compras y Producción y los exporta a CSV/Excel o PDF.'
+            ],
+            system: 'Audita cada movimiento en el Kardex General, calcula diferencias de arqueo al cierre y genera reportes consolidados por período.',
+            rule: 'Si necesitas anular una venta del turno, haz el reverso ANTES de cerrar la caja.'
+          }
+        ]
+      },
+      {
+        id: 'pos-cash',
+        tab: '2. Cajero: Caja y POS',
+        title: 'Flujo de Entrenamiento: Cajero (Caja y Punto de Venta)',
+        subtitle: 'Paso a paso desde que el cajero inicia su turno hasta que cierra la caja.',
+        roles: 'Cajero / Supervisor',
+        steps: [
+          {
+            id: 'pc-1',
+            kind: 'action',
+            title: '1. Revisar Tasa BCV y Abrir Turno en Caja',
+            summary: 'Confirmar tasa del día y declarar fondo inicial en Bs. y USD.',
+            module: 'Barra Superior + Control de Caja (/caja)',
+            owner: 'Cajero',
+            actions: [
+              'Iniciar sesión con usuario de cajero (Nexora te lleva directo al POS; ve a Control de Caja si está cerrada).',
+              'Verificar la tasa BCV arriba; si cambió, pulsar sincronizar.',
+              'Ingresar efectivo inicial en Bs. y USD y presionar Abrir Caja.'
+            ],
+            system: 'Registra la sesión abierta a nombre del usuario y fija los saldos iniciales esperados.',
+            rule: 'Solo puede haber una jornada abierta por caja registradora a la vez.'
+          },
+          {
+            id: 'pc-2',
+            kind: 'action',
+            title: '2. Armar Carrito (Productos y Combos Mixtos)',
+            summary: 'Seleccionar ítems, completar slots de combos y aplicar descuentos.',
+            module: 'Punto de Venta (/pos)',
+            owner: 'Cajero',
+            actions: [
+              'Filtrar por categoría o buscar por nombre.',
+              'Si el cliente pide un Combo Mixto, abrir el constructor y completar exactamente la cantidad requerida en cada sección.',
+              'Opcional: seleccionar un cliente existente o ingresar descuento en USD.'
+            ],
+            system: 'Calcula automáticamente el subtotal y total equivalente en USD y Bs. usando la tasa BCV activa.',
+            rule: 'Si un combo pide 3 unidades en una sección, el sistema no dejará agregarlo hasta completar las 3.'
+          },
+          {
+            id: 'pc-3',
+            kind: 'decision',
+            title: '3. Registrar Pagos Mixtos y Vuelto',
+            summary: 'Permitir múltiples métodos de pago (ej. Pago Móvil + Efectivo $) y validar referencias.',
+            module: 'Punto de Venta (/pos)',
+            owner: 'Cajero',
+            actions: [
+              'Elegir el método de pago e ingresar el monto en la moneda de ese método (Bs. o USD).',
+              'Si el cliente paga combinado, pulsar "+ Agregar método" y usar el botón de autocompletar saldo restante.',
+              'Escribir el número de referencia en métodos digitales (Pago Móvil, Zelle, Punto, etc.).',
+              'Si se entrega cambio en efectivo, indicar el vuelto en Bs. y/o USD.'
+            ],
+            system: 'Convierte cada pago a su equivalente en USD según la tasa del momento y valida que el neto cobrado cubra el total.',
+            rule: 'Si un método exige referencia y el campo queda vacío, la venta será rechazada.'
+          },
+          {
+            id: 'pc-4',
+            kind: 'system',
+            title: '4. Confirmar Venta y Entregar Comprobante',
+            summary: 'Cierre instantáneo con inventario, caja y ticket digital.',
+            module: 'Punto de Venta (/pos)',
+            owner: 'Cajero',
+            actions: [
+              'Pulsar completar venta y verificar el ticket generado.',
+              'Si se asignó un cliente, opcionalmente pulsar enviar comprobante por WhatsApp.'
+            ],
+            system: 'Genera factura NX-..., descuenta stock de productos o de cada sabor del combo, actualiza la caja y guarda costo/utilidad histórica.',
+            rule: 'Si aparece error de stock insuficiente, avisar a Cocina antes de cobrar al cliente.'
+          },
+          {
+            id: 'pc-5',
+            kind: 'decision',
+            title: '5. Reversar una Venta (Solo con Caja Abierta)',
+            summary: 'Anular un ticket errado antes de cerrar la jornada de caja.',
+            module: 'POS (/pos → Ventas del Turno) o Facturas (/facturas)',
+            owner: 'Cajero / Supervisor / Admin',
+            actions: [
+              'Si hubo un error de cobro o el cliente canceló, abrir "Ventas del Turno / Reversar" en el POS o ir a Facturas & Reversos (/facturas).',
+              'Pulsar "Reversar" en la factura correspondiente y escribir el motivo obligatorio.'
+            ],
+            system: 'Devuelve el stock al inventario (incluidos sabores de combos), descuenta el cobro de la caja abierta, ajusta el historial del cliente y marca la venta como REVERSADA.',
+            rule: 'Solo se pueden reversar ventas cuya sesión de caja siga ABIERTA. Si ya cerraste la caja, el sistema bloqueará el reverso.'
+          },
+          {
+            id: 'pc-6',
+            kind: 'action',
+            title: '6. Movimientos de Caja y Cierre de Turno',
+            summary: 'Registrar salidas de efectivo y hacer arqueo final.',
+            module: 'Control de Caja (/caja)',
+            owner: 'Cajero',
+            actions: [
+              'Si durante el turno entra o sale efectivo fuera de ventas (ej. pago de hielo o sencillo), registrarlo en Movimientos con su motivo.',
+              'Al terminar el turno, contar el efectivo físico en Bs. y USD.',
+              'Ingresar los montos contados en Cierre de Caja y confirmar.'
+            ],
+            system: 'Compara efectivo contado vs. esperado (diferencia en Bs. y USD) y guarda el resumen financiero de la jornada.',
+            rule: 'Nunca omitir registrar una salida de efectivo o el cierre arrojará faltante.'
+          }
+        ]
+      },
+      {
+        id: 'kitchen',
+        tab: '3. Cocina: Compras y Producción',
+        title: 'Flujo de Entrenamiento: Cocina, Inventario y Costos',
+        subtitle: 'Cómo mantener el inventario real y los costos actualizados en cascada.',
+        roles: 'Cocina / Supervisor / Admin',
+        steps: [
+          {
+            id: 'kt-1',
+            kind: 'action',
+            title: '1. Cargar Factura de Proveedor (Tabla, CSV o IA OCR)',
+            summary: 'Elegir el método de carga masiva y crear artículos nuevos al vuelo si faltan.',
+            module: 'Compras & Proveedores (/compras)',
+            owner: 'Cocina / Supervisor / Admin',
+            actions: [
+              'Elegir modo: Tabla Rápida (botón "+ Crear nuevo" en cada línea), Carga Masiva CSV/Excel (descargar plantilla o pegar filas) o Leer Factura con IA (subir foto o PDF).',
+              'Revisar proveedor, número de factura, moneda (USD/VES), unidades y costos antes de confirmar.',
+              'Si eres Administrador y detectas un error luego, puedes Editar o Eliminar la factura en la tabla inferior.'
+            ],
+            system: 'Crea productos de reventa o insumos nuevos automáticamente, convierte unidades a base, suma stock al Kardex y recalcula costos en cascada.',
+            rule: 'Siempre revisar las unidades (kg vs. g) y precios de venta sugeridos en artículos nuevos antes de guardar.'
+          },
+          {
+            id: 'kt-2',
+            kind: 'decision',
+            title: '2. Revisar Sub-Recetas y Ficha de Producto',
+            summary: 'Solo si cambia una receta o se crea un producto nuevo.',
+            module: 'Sub-Recetas (/sub-recetas) y Productos (/productos)',
+            owner: 'Cocina / Supervisor',
+            actions: [
+              'En Sub-Recetas, mantener separadas las recetas de Masa (dough) y Relleno (filling) con su rendimiento en unidades.',
+              'En Productos manufacturados, asociar 1 Masa + 1 Relleno con su factor de porción y precio de venta.',
+              'Revisar el margen proyectado en la tabla de Productos.'
+            ],
+            system: 'Al guardar cambios en una sub-receta o producto, actualiza automáticamente el costo teórico y guarda un registro en CostHistory.',
+            rule: 'Si un producto no tiene Masa y Relleno asignados, no podrá enviarse a Producción.'
+          },
+          {
+            id: 'kt-3',
+            kind: 'decision',
+            title: '3. Previsualizar Lote de Producción',
+            summary: 'Comprobar ingredientes necesarios y detectar faltantes antes de producir.',
+            module: 'Producción (Lotes) (/produccion)',
+            owner: 'Cocina',
+            actions: [
+              'Elegir el producto manufacturado a fabricar y escribir la cantidad planificada.',
+              'Revisar la tabla de previsualización de ingredientes (Masa + Relleno) y verificar si alguno aparece con faltante.'
+            ],
+            system: 'Calcula consumo teórico por cada materia prima y costo estimado del lote.',
+            rule: 'Si hay faltante en un insumo, primero registrar la compra o verificar ajuste de inventario.'
+          },
+          {
+            id: 'kt-4',
+            kind: 'system',
+            title: '4. Ejecutar Lote (Producción Real y Merma)',
+            summary: 'Confirmar unidades buenas producidas y unidades dañadas/merma.',
+            module: 'Producción (Lotes) (/produccion)',
+            owner: 'Cocina',
+            actions: [
+              'Ingresar la cantidad real producida (unidades aptas para la venta).',
+              'Ingresar la merma (waste_qty) si hubo unidades dañadas y notas opcionales.',
+              'Confirmar ejecución del lote.'
+            ],
+            system: 'Descuenta la materia prima del Kardex, ingresa el stock terminado al producto y recalcula su costo promedio ponderado.',
+            rule: 'No inflar la cantidad producida si hubo merma: reportarla en waste_qty para no crear stock fantasma.'
+          },
+          {
+            id: 'kt-5',
+            kind: 'action',
+            title: '5. Movimientos de Inventario (Entradas/Salidas por Causa)',
+            summary: 'Registrar mermas, consumo interno, cortesías o cuadres en Productos y Materia Prima.',
+            module: 'Movimientos de Inventario (/movimientos-inventario)',
+            owner: 'Rol Almacén / Usuario con permiso asignado',
+            actions: [
+              'Seleccionar si el movimiento es de Producto (terminado/reventa) o Materia Prima.',
+              'Elegir Entrada (+) o Salida (-) y seleccionar la causa (Merma/Vencimiento, Daño, Consumo interno, Cortesía, Cuadre, Devolución, etc.).',
+              'Indicar cantidad y detalle obligatorio para el historial.'
+            ],
+            system: 'Actualiza el stock al instante y deja trazabilidad completa en el Kardex General con causa, usuario y stock antes/después.',
+            rule: 'Este módulo solo aparece a roles Admin/Supervisor, rol Almacén/Inventario o usuarios a los que el Admin les asigne el permiso en Configuración.'
+          }
+        ]
+      },
+      {
+        id: 'whatsapp',
+        tab: '4. WhatsApp IA + Delivery',
+        title: 'Flujo de Entrenamiento: WhatsApp, Agente IA y Delivery',
+        subtitle: 'Proceso Human-in-the-Loop para atender clientes y despachar pedidos sin errores.',
+        roles: 'Cajero / Supervisor / Admin',
+        steps: [
+          {
+            id: 'wa-1',
+            kind: 'system',
+            title: '1. Cliente Escribe → Agente IA Atiende (GREETING)',
+            summary: 'El bot responde automáticamente si la conversación está en modo bot.',
+            module: 'Webhook + SalesAgentService',
+            owner: 'Automático (Agente IA)',
+            actions: [
+              'El cliente envía mensaje por WhatsApp.',
+              'El agente responde obligatoriamente con el saludo de gratitud configurado y atiende su consulta.'
+            ],
+            system: 'Crea o actualiza el cliente en CRM, guarda el mensaje entrante y pasa el estado de GREETING a SELLING_AND_CLOSING.',
+            rule: 'El catálogo, stock y precios en Bs./USD que da la IA vienen directo de la base de datos en tiempo real.'
+          },
+          {
+            id: 'wa-2',
+            kind: 'system',
+            title: '2. Cierre de Pedido y Toma de Datos (SELLING_AND_CLOSING)',
+            summary: 'La IA arma el borrador del pedido, pide datos de entrega y datos de pago.',
+            module: 'Bandeja WhatsApp (/whatsapp)',
+            owner: 'Automático (Agente IA) o Humano',
+            actions: [
+              'La IA construye el pedido con IDs reales de productos/combos.',
+              'Solicita los campos obligatorios de delivery (nombre, teléfono, dirección exacta, referencia, etc.).',
+              'Envía datos bancarios (Pago Móvil / Zelle) del contexto configurado.'
+            ],
+            system: 'Calcula subtotal, delivery y total en USD y Bs. con la tasa BCV vigente sin dejar que el LLM invente precios.',
+            rule: 'En cualquier momento el operador puede escribir manualmente en el chat y tomar control humano.'
+          },
+          {
+            id: 'wa-3',
+            kind: 'decision',
+            title: '3. Cliente Envía Comprobante → Alerta en Tienda',
+            summary: 'El pedido pasa a PENDING_STORE_APPROVAL para revisión humana.',
+            module: 'Barra Superior + Bandeja WhatsApp (/whatsapp)',
+            owner: 'Automático → Alerta al Cajero',
+            actions: [
+              'El cliente envía foto del comprobante o número de referencia.',
+              'El Agente IA (con visión si es imagen, o por texto/regex) extrae banco, monto y referencia.',
+              'La conversación sube al tope de la Bandeja WhatsApp y suma en el indicador superior.'
+            ],
+            system: 'Cambia el estado a PENDING_STORE_APPROVAL e informa al cliente que la tienda está validando su pago.',
+            rule: 'La IA jamás da por pagado un pedido por cuenta propia.'
+          },
+          {
+            id: 'wa-4',
+            kind: 'decision',
+            title: '4. Validación Humana en Tienda (Human-in-the-Loop)',
+            summary: 'El operador verifica el dinero en el banco y revisa el formulario del pedido.',
+            module: 'Bandeja WhatsApp (/whatsapp)',
+            owner: 'Cajero / Supervisor',
+            actions: [
+              'Entrar al chat pendiente y verificar en la app del banco / Zelle que el monto y referencia sean reales.',
+              'Revisar en el panel derecho: ítems del pedido, método de pago, referencia, monto y datos de delivery (se pueden corregir o agregar productos allí mismo).',
+              'Confirmar que exista una caja abierta en /caja.'
+            ],
+            system: 'Mantiene el borrador editable antes de impactar inventario y caja.',
+            rule: 'Nunca pulsar "Autorizar y Despachar" sin haber confirmado el abono real en el banco.'
+          },
+          {
+            id: 'wa-5',
+            kind: 'system',
+            title: '5. Autorizar y Despachar (Cliente + Delivery)',
+            summary: 'Un clic factura, descuenta inventario y notifica a dos partes.',
+            module: 'Bandeja WhatsApp (/whatsapp)',
+            owner: 'Cajero / Supervisor',
+            actions: [
+              'Pulsar el botón "Autorizar y Despachar".',
+              'Confirmar notificación verde de que el cliente y el proveedor de delivery fueron notificados.'
+            ],
+            system: '1) Registra la venta en POS y caja; 2) Descuenta inventario; 3) Cambia orden a APPROVED_AND_DISPATCHED; 4) Envía confirmación al cliente; 5) Envía ficha de entrega al WhatsApp del delivery.',
+            rule: 'Verifica en /agente-ia que esté configurado el teléfono del proveedor de delivery para que reciba el mensaje automático.'
+          }
+        ]
+      },
+      {
+        id: 'admin-inventory-reports',
+        tab: '5. Almacén, Facturas y Reportes',
+        title: 'Flujo de Entrenamiento: Movimientos, Administración de Facturas y Reportes',
+        subtitle: 'Control de inventario por causas, edición/eliminación de facturas por Admin y reportes por período.',
+        roles: 'Almacén / Supervisor / Admin',
+        steps: [
+          {
+            id: 'air-1',
+            kind: 'action',
+            title: '1. Asignar Rol o Permiso de Movimientos de Inventario',
+            summary: 'El Administrador habilita quién puede registrar entradas/salidas manuales.',
+            module: 'Configuración & Pagos (/configuracion → Usuarios)',
+            owner: 'Administrador',
+            actions: [
+              'Crear usuario con rol "Almacén / Inventario" (inventory), o editar un Cajero/Cocina existente.',
+              'Marcar la casilla "Asignar permiso de Movimientos de Inventario" y guardar.'
+            ],
+            system: 'Habilita automáticamente el menú y acceso a /movimientos-inventario para ese usuario sin darle acceso a funciones gerenciales.',
+            rule: 'Un cajero sin esta casilla activa recibirá acceso denegado (403) si intenta entrar a Movimientos de Inventario.'
+          },
+          {
+            id: 'air-2',
+            kind: 'decision',
+            title: '2. Registrar Entradas y Salidas por Diversas Causas',
+            summary: 'Control diario de mermas, cortesías, consumo interno y conteos físicos.',
+            module: 'Movimientos de Inventario (/movimientos-inventario)',
+            owner: 'Almacén / Usuario autorizado',
+            actions: [
+              'Seleccionar Producto o Materia Prima, operación (Entrada o Salida) y Causa.',
+              'Verificar la previsualización de stock resultante y escribir el detalle.',
+              'Usar los filtros de la tabla inferior para auditar movimientos por causa o tipo.'
+            ],
+            system: 'Registra la causa (reason_category), usuario responsable, costo de referencia y variación en el Kardex.',
+            rule: 'Las salidas de stock se bloquean si no hay existencia suficiente (salvo que Allow Negative Stock esté activo).'
+          },
+          {
+            id: 'air-3',
+            kind: 'decision',
+            title: '3. Editar o Eliminar Facturas (Solo Administrador)',
+            summary: 'Corrección de facturas de Compra y de Venta manteniendo consistencia de inventario.',
+            module: 'Compras (/compras) y Facturas & Reversos (/facturas)',
+            owner: 'Administrador (admin)',
+            actions: [
+              'En Compras (/compras), el Admin puede Editar ítems/costos/proveedor o Eliminar una factura errada.',
+              'En Facturas (/facturas), el Admin puede Editar ticket, fecha, cliente, descuento o pagos, o Eliminar la factura.',
+              'Para errores simples de cobro en turno activo, preferir "Reversar" para conservar el historial.'
+            ],
+            system: 'Al editar/eliminar compras revierte el inventario y recalcula costos en cascada. Al eliminar ventas completadas devuelve el stock y actualiza la caja si sigue abierta.',
+            rule: 'Estas acciones de edición/eliminación destructiva están restringidas exclusivamente al rol Administrador.'
+          },
+          {
+            id: 'air-4',
+            kind: 'system',
+            title: '4. Generar Reportes Diarios, Semanales o Mensuales',
+            summary: 'Consolidado de Ventas, Compras y Producción listo para exportar.',
+            module: 'Reportes Operativos (/reportes)',
+            owner: 'Supervisor / Administrador',
+            actions: [
+              'Elegir período: Diario, Semanal, Mensual o Rango personalizado.',
+              'Cambiar entre las pestañas: Ventas y Rentabilidad, Compras y Proveedores, o Producción y Mermas.',
+              'Pulsar "Exportar CSV (Excel)" para descargar los datos o "Imprimir / PDF" para reporte físico.'
+            ],
+            system: 'Agrupa métricas reales del período elegido (incluyendo ventas reversadas, gasto por proveedor y mermas de producción) y genera archivo CSV compatible con Excel.',
+            rule: 'Usa el botón Exportar CSV en cada pestaña por separado según necesites analizar Ventas, Compras o Producción.'
+          }
+        ]
+      }
+    ];
+
+    let activeFlowId = 'overview';
+    let activeStepId = 'ov-1';
+    let fullManualMode = false;
+
+    function getFlow() {
+      return FLOWS.find(f => f.id === activeFlowId) || FLOWS[0];
+    }
+
+    function flattenSteps(flow) {
+      const list = [];
+      for (const s of flow.steps) {
+        if (s.kind === 'branch' && Array.isArray(s.branches)) {
+          list.push(...s.branches);
+        } else {
+          list.push(s);
+        }
+      }
+      return list;
+    }
+
+    function selectFlow(flowId) {
+      activeFlowId = flowId;
+      const flat = flattenSteps(getFlow());
+      activeStepId = flat[0]?.id || null;
+      renderAll();
+    }
+
+    function selectStep(stepId) {
+      activeStepId = stepId;
+      renderDiagram();
+      renderDetail();
+    }
+
+    function navigateStep(delta) {
+      const flat = flattenSteps(getFlow());
+      const idx = flat.findIndex(s => s.id === activeStepId);
+      if (idx === -1) return;
+      const nextIdx = Math.max(0, Math.min(flat.length - 1, idx + delta));
+      selectStep(flat[nextIdx].id);
+    }
+
+    function toggleTheme() {
+      document.body.classList.toggle('dark');
+    }
+
+    function toggleFullManual() {
+      fullManualMode = !fullManualMode;
+      document.getElementById('interactive-view').classList.toggle('hidden', fullManualMode);
+      document.getElementById('full-manual-view').classList.toggle('hidden', !fullManualMode);
+      document.getElementById('toggle-manual-btn').textContent = fullManualMode
+        ? 'Ver Diagrama Interactivo'
+        : 'Ver Manual Completo';
+      if (fullManualMode) {
+        renderFullManual();
+      }
+    }
+
+    function kindInfo(kind) {
+      if (kind === 'decision') {
+        return { dot: 'dot-circle dot-decision', badge: 'Validación / Decisión' };
+      }
+      if (kind === 'system') {
+        return { dot: 'dot-square dot-system', badge: 'Automático / Cierre' };
+      }
+      return { dot: 'dot-square dot-action', badge: 'Acción Operativa' };
+    }
+
+    function renderTabs() {
+      const nav = document.getElementById('tabs-nav');
+      nav.innerHTML = FLOWS.map(f => {
+        const active = f.id === activeFlowId;
+        return `<button class="tab-btn ${active ? 'active' : ''}" onclick="selectFlow('${f.id}')">${f.tab}</button>`;
+      }).join('');
+    }
+
+    function renderNode(step) {
+      const selected = step.id === activeStepId;
+      const k = kindInfo(step.kind);
+      return `
+        <button class="node-btn ${selected ? 'selected' : ''}" onclick="selectStep('${step.id}')">
+          <div class="node-top">
+            <div class="node-title-wrap">
+              <span class="dot ${k.dot}"></span>
+              <span>${step.title}</span>
+            </div>
+            <span class="owner-tag">${step.owner}</span>
+          </div>
+          <p class="node-summary">${step.summary}</p>
+        </button>
+      `;
+    }
+
+    function renderDiagram() {
+      const flow = getFlow();
+      document.getElementById('flow-title').textContent = flow.title;
+      document.getElementById('flow-subtitle').textContent = flow.subtitle;
+      document.getElementById('flow-roles').textContent = 'Público: ' + flow.roles;
+
+      const container = document.getElementById('flow-diagram');
+      const parts = [];
+
+      flow.steps.forEach((step, index) => {
+        if (index > 0) {
+          parts.push('<div class="connector-v"></div>');
+        }
+        if (step.kind === 'branch' && Array.isArray(step.branches)) {
+          parts.push(`
+            <div class="branch-box">
+              <div class="branch-label">${step.title}</div>
+              <div class="branch-grid">
+                ${step.branches.map(b => renderNode(b)).join('')}
+              </div>
+            </div>
+          `);
+        } else {
+          parts.push(renderNode(step));
+        }
+      });
+
+      container.innerHTML = parts.join('');
+    }
+
+    function renderDetail() {
+      const flat = flattenSteps(getFlow());
+      const idx = Math.max(0, flat.findIndex(s => s.id === activeStepId));
+      const step = flat[idx];
+      if (!step) return;
+
+      const k = kindInfo(step.kind);
+      document.getElementById('detail-badge').textContent = k.badge;
+      document.getElementById('detail-title').textContent = step.title;
+      document.getElementById('detail-module').textContent = step.module;
+      document.getElementById('detail-owner').textContent = step.owner;
+      document.getElementById('detail-actions').innerHTML = step.actions.map(a => `<li>${a}</li>`).join('');
+      document.getElementById('detail-system').textContent = step.system;
+      document.getElementById('detail-rule').textContent = step.rule;
+
+      document.getElementById('step-counter').textContent = `Paso ${idx + 1} de ${flat.length}`;
+      document.getElementById('prev-step-btn').disabled = idx === 0;
+      document.getElementById('next-step-btn').disabled = idx === flat.length - 1;
+    }
+
+    function renderFullManual() {
+      const host = document.getElementById('full-manual-content');
+      host.innerHTML = FLOWS.map(flow => {
+        const flat = flattenSteps(flow);
+        const stepsHtml = flat.map(s => `
+          <div class="manual-step">
+            <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+              <strong>${s.title}</strong>
+              <span class="owner-tag">${s.owner} • ${s.module}</span>
+            </div>
+            <ul class="action-list" style="margin-bottom:8px;">
+              ${s.actions.map(a => `<li>${a}</li>`).join('')}
+            </ul>
+            <div style="font-size:12px; color:var(--muted);">
+              <strong style="color:var(--success);">Automático:</strong> ${s.system}<br/>
+              <strong style="color:var(--error);">Regla clave:</strong> ${s.rule}
+            </div>
+          </div>
+        `).join('');
+
+        return `
+          <div class="full-manual-flow">
+            <h3 style="margin-bottom:4px;">${flow.title}</h3>
+            <p class="subtitle" style="margin-bottom:10px;">${flow.subtitle}</p>
+            ${stepsHtml}
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderAll() {
+      renderTabs();
+      renderDiagram();
+      renderDetail();
+    }
+
+    renderAll();
+  </script>
+</body>
+</html>

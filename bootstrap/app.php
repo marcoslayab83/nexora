@@ -16,6 +16,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->trustProxies(at: env('TRUSTED_PROXIES', '*'));
         $middleware->alias([
             'role' => \App\Http\Middleware\EnsureRole::class,
+            'inventory.access' => \App\Http\Middleware\EnsureInventoryMovementAccess::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

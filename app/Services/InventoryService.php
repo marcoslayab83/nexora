@@ -10,6 +10,23 @@ use DomainException;
 
 class InventoryService
 {
+    /**
+     * @return array<string, string>
+     */
+    public static function reasonCategories(): array
+    {
+        return [
+            'merma_vencimiento' => 'Merma / Vencimiento',
+            'dano_rotura' => 'Daño / Rotura',
+            'consumo_interno' => 'Consumo interno',
+            'cortesia_degustacion' => 'Cortesía / Degustación',
+            'conteo_cuadre' => 'Conteo físico / Cuadre',
+            'devolucion' => 'Devolución',
+            'ingreso_extraordinario' => 'Ingreso extraordinario',
+            'otro' => 'Otro',
+        ];
+    }
+
     public function recordRawMaterialMovement(
         RawMaterial $rawMaterial,
         float $qtyDelta,
@@ -18,7 +35,8 @@ class InventoryService
         ?string $referenceType = null,
         ?int $referenceId = null,
         ?int $userId = null,
-        ?string $notes = null
+        ?string $notes = null,
+        ?string $reasonCategory = null
     ): InventoryMovement {
         $stockBefore = (float) $rawMaterial->stock_qty;
         $stockAfter = round($stockBefore + $qtyDelta, 4);
@@ -36,6 +54,7 @@ class InventoryService
             'inventoriable_type' => 'raw_material',
             'inventoriable_id' => $rawMaterial->id,
             'movement_type' => $movementType,
+            'reason_category' => $reasonCategory,
             'qty_delta' => round($qtyDelta, 4),
             'unit_cost_usd' => round($unitCostUsd, 6),
             'stock_before' => $stockBefore,
@@ -56,7 +75,8 @@ class InventoryService
         ?string $referenceType = null,
         ?int $referenceId = null,
         ?int $userId = null,
-        ?string $notes = null
+        ?string $notes = null,
+        ?string $reasonCategory = null
     ): InventoryMovement {
         $stockBefore = (float) $product->stock_qty;
         $stockAfter = round($stockBefore + $qtyDelta, 4);
@@ -73,6 +93,7 @@ class InventoryService
             'inventoriable_type' => 'product',
             'inventoriable_id' => $product->id,
             'movement_type' => $movementType,
+            'reason_category' => $reasonCategory,
             'qty_delta' => round($qtyDelta, 4),
             'unit_cost_usd' => round($unitCostUsd, 6),
             'stock_before' => $stockBefore,

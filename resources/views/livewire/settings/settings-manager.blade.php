@@ -206,9 +206,14 @@
                 <select wire:model="user_role" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2">
                     <option value="cashier">Cajero (POS y Caja)</option>
                     <option value="kitchen">Cocina (Producción y Recetas)</option>
+                    <option value="inventory">Almacén / Inventario</option>
                     <option value="supervisor">Supervisor</option>
                     <option value="admin">Administrador</option>
                 </select>
+                <label class="flex items-center gap-1.5 mt-1.5 cursor-pointer text-[11px] text-slate-600">
+                    <input type="checkbox" wire:model="user_can_inventory_movements" class="rounded border-slate-300 text-indigo-600">
+                    <span>Movimientos de Inventario</span>
+                </label>
             </div>
             <button type="submit" class="py-2 px-4 rounded-lg bg-slate-900 text-white font-semibold">+ Crear Usuario</button>
         </form>
@@ -219,7 +224,7 @@
                     <tr>
                         <th class="px-3 py-2">Nombre</th>
                         <th class="px-3 py-2">Correo</th>
-                        <th class="px-3 py-2">Rol</th>
+                        <th class="px-3 py-2">Rol / Permisos</th>
                         <th class="px-3 py-2 text-right">Acciones</th>
                     </tr>
                 </thead>
@@ -228,7 +233,12 @@
                         <tr>
                             <td class="px-3 py-2 font-semibold">{{ $u->name }}</td>
                             <td class="px-3 py-2 text-slate-500">{{ $u->email }}</td>
-                            <td class="px-3 py-2 uppercase font-semibold">{{ $u->role }}</td>
+                            <td class="px-3 py-2">
+                                <span class="uppercase font-semibold">{{ $u->role }}</span>
+                                @if($u->canAccessInventoryMovements())
+                                    <span class="ml-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold">Mov. Inventario</span>
+                                @endif
+                            </td>
                             <td class="px-3 py-2 text-right space-x-1">
                                 <button wire:click="editUser({{ $u->id }})" class="px-2.5 py-1 rounded bg-indigo-50 text-indigo-700 hover:bg-indigo-100 font-semibold">Editar</button>
                                 <button wire:click="toggleUser({{ $u->id }})" class="px-2.5 py-1 rounded font-semibold {{ $u->is_active ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700' }}">
@@ -268,10 +278,15 @@
                         <select wire:model="edit_user_role" class="w-full rounded-lg border border-slate-300 px-3 py-2">
                             <option value="cashier">Cajero (POS y Caja)</option>
                             <option value="kitchen">Cocina (Producción y Recetas)</option>
+                            <option value="inventory">Almacén / Inventario</option>
                             <option value="supervisor">Supervisor</option>
                             <option value="admin">Administrador</option>
                         </select>
                     </div>
+                    <label class="flex items-center gap-2 cursor-pointer pt-1">
+                        <input type="checkbox" wire:model="edit_user_can_inventory_movements" class="rounded border-slate-300 text-indigo-600">
+                        <span class="font-semibold text-slate-700">Asignar permiso de Movimientos de Inventario</span>
+                    </label>
                     <label class="flex items-center gap-2 cursor-pointer pt-1">
                         <input type="checkbox" wire:model="edit_user_active" class="rounded border-slate-300 text-indigo-600">
                         <span class="font-semibold text-slate-700">Usuario activo</span>
