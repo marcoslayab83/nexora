@@ -10,6 +10,7 @@ use App\Models\PaymentMethod;
 use App\Models\Product;
 use App\Models\WhatsAppOrder;
 use App\Support\CurrencyHelper;
+use GuzzleHttp\TransferStats;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -18,6 +19,8 @@ use Illuminate\Support\Str;
 class SalesAgentService
 {
     public ?string $lastLlmError = null;
+
+    public ?string $lastTransferDiag = null;
 
     public function __construct(
         protected EvolutionApiService $evolution
@@ -272,6 +275,7 @@ PROMPT;
         }
 
         try {
+            $this->lastTransferDiag = null;
             $result = $settings->llm_provider === 'gemini'
                 ? $this->callGemini($settings, $apiKey, $systemPrompt, $history, $inboundMessage, $imageBase64, $imageMime)
                 : $this->callOpenAiCompatible($settings, $apiKey, $systemPrompt, $history, $inboundMessage, $imageBase64, $imageMime);
@@ -279,14 +283,17 @@ PROMPT;
             if ($result !== null) {
                 Cache::forget('nexora_last_llm_error');
             } elseif ($this->lastLlmError) {
+                $diag = $this->lastTransferDiag ? " [{$this->lastTransferDiag}]" : '';
+                $this->lastLlmError .= $diag;
                 Cache::put('nexora_last_llm_error', now()->format('d/m H:i').' — '.$this->lastLlmError, now()->addHours(12));
             }
 
             return $result;
         } catch (\Throwable $e) {
-            $this->lastLlmError = $e->getMessage();
+            $diag = $this->lastTransferDiag ? " [{$this->lastTransferDiag}]" : '';
+            $this->lastLlmError = $e->getMessage().$diag;
             Cache::put('nexora_last_llm_error', now()->format('d/m H:i').' — '.$this->lastLlmError, now()->addHours(12));
-            Log::warning('[NEXORA][Agent] Fallo llamada LLM: '.$e->getMessage());
+            Log::warning('[NEXORA][Agent] Fallo llamada LLM: '.$this->lastLlmError);
 
             return null;
         }
@@ -347,9 +354,23 @@ PROMPT;
             'response_format' => ['type' => 'json_object'],
         ];
 
+        $httpOptions = [
+            'force_ip_resolve' => 'v4',
+            'version' => '1.1',
+            'on_stats' => function (TransferStats $stats): void {
+                $handlerStats = $stats->getHandlerStats();
+                $ip = (string) ($handlerStats['primary_ip'] ?? '');
+                $dns = round((float) ($handlerStats['namelookup_time'] ?? 0), 2);
+                $conn = round((float) ($handlerStats['connect_time'] ?? 0), 2);
+                $pre = round((float) ($handlerStats['pretransfer_time'] ?? 0), 2);
+                $this->lastTransferDiag = "ip={$ip}, dns={$dns}s, tcp={$conn}s, tls={$pre}s";
+            },
+        ];
+
         $response = Http::connectTimeout(10)
             ->timeout(45)
-            ->withOptions(['force_ip_resolve' => 'v4'])
+            ->withHeaders(['Expect' => ''])
+            ->withOptions($httpOptions)
             ->withToken($apiKey)
             ->post("{$baseUrl}/chat/completions", $payload);
 
@@ -358,7 +379,8 @@ PROMPT;
             unset($payload['response_format']);
             $response = Http::connectTimeout(10)
                 ->timeout(45)
-                ->withOptions(['force_ip_resolve' => 'v4'])
+                ->withHeaders(['Expect' => ''])
+                ->withOptions($httpOptions)
                 ->withToken($apiKey)
                 ->post("{$baseUrl}/chat/completions", $payload);
         }
@@ -435,7 +457,19 @@ PROMPT;
 
         $response = Http::connectTimeout(10)
             ->timeout(45)
-            ->withOptions(['force_ip_resolve' => 'v4'])
+            ->withHeaders(['Expect' => ''])
+            ->withOptions([
+                'force_ip_resolve' => 'v4',
+                'version' => '1.1',
+                'on_stats' => function (TransferStats $stats): void {
+                    $handlerStats = $stats->getHandlerStats();
+                    $ip = (string) ($handlerStats['primary_ip'] ?? '');
+                    $dns = round((float) ($handlerStats['namelookup_time'] ?? 0), 2);
+                    $conn = round((float) ($handlerStats['connect_time'] ?? 0), 2);
+                    $pre = round((float) ($handlerStats['pretransfer_time'] ?? 0), 2);
+                    $this->lastTransferDiag = "ip={$ip}, dns={$dns}s, tcp={$conn}s, tls={$pre}s";
+                },
+            ])
             ->post($endpoint, [
                 'systemInstruction' => ['parts' => [['text' => $systemPrompt]]],
                 'contents' => $contents,

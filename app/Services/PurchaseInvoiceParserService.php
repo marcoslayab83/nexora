@@ -311,7 +311,10 @@ PROMPT;
         $baseUrl = rtrim(trim((string) ($settings?->llm_base_url ?: 'https://api.openai.com/v1')), '/');
         $model = trim((string) ($settings?->llm_model ?: 'gpt-4o-mini'));
 
-        $response = Http::timeout(35)
+        $response = Http::connectTimeout(10)
+            ->timeout(45)
+            ->withHeaders(['Expect' => ''])
+            ->withOptions(['force_ip_resolve' => 'v4', 'version' => '1.1'])
             ->withToken($apiKey)
             ->post("{$baseUrl}/chat/completions", [
                 'model' => $model,
@@ -348,7 +351,11 @@ PROMPT;
         $model = trim((string) ($settings?->llm_model ?: 'gemini-3.8-flash'));
         $endpoint = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}";
 
-        $response = Http::timeout(35)->post($endpoint, [
+        $response = Http::connectTimeout(10)
+            ->timeout(45)
+            ->withHeaders(['Expect' => ''])
+            ->withOptions(['force_ip_resolve' => 'v4', 'version' => '1.1'])
+            ->post($endpoint, [
             'contents' => [
                 [
                     'role' => 'user',
