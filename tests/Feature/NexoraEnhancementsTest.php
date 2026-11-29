@@ -631,4 +631,30 @@ class NexoraEnhancementsTest extends TestCase
             ->call('testLlm')
             ->assertSet('llmTestOk', true);
     }
+
+    public function test_gemini_fails_over_on_connection_timeout(): void
+    {
+        $admin = User::query()->where('role', 'admin')->firstOrFail();
+        $this->actingAs($admin);
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent*' => fn () => throw new \Illuminate\Http\Client\ConnectionException('cURL error 28: Operation timed out'),
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent*' => Http::response([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => json_encode(['reply' => 'OK tras timeout']),
+                        ]],
+                    ],
+                ]],
+            ], 200),
+        ]);
+
+        Livewire::test(BusinessAgentSettingsManager::class)
+            ->set('llm_provider', 'gemini')
+            ->set('llm_api_key', 'gem-key-timeout')
+            ->set('llm_model', 'gemini-flash-latest')
+            ->call('testLlm')
+            ->assertSet('llmTestOk', true);
+    }
 }

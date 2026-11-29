@@ -68,7 +68,7 @@ class BusinessAgentSettingsManager extends Component
         $this->availableModels = [];
         $model = trim($this->llm_model);
         if ($value === 'gemini' && ($model === '' || str_starts_with($model, 'gpt-'))) {
-            $this->llm_model = 'gemini-flash-latest';
+            $this->llm_model = 'gemini-2.5-flash-lite';
         } elseif ($value === 'openai' && ($model === '' || str_starts_with($model, 'gemini-'))) {
             $this->llm_model = 'gpt-4o-mini';
         }

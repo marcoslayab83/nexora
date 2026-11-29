@@ -11,6 +11,7 @@ use App\Models\Product;
 use App\Models\WhatsAppOrder;
 use App\Support\CurrencyHelper;
 use GuzzleHttp\TransferStats;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -409,9 +410,9 @@ PROMPT;
         ?string $imageBase64,
         ?string $imageMime
     ): ?array {
-        $model = trim((string) ($settings->llm_model ?: 'gemini-flash-latest'));
+        $model = trim((string) ($settings->llm_model ?: 'gemini-2.5-flash-lite'));
         if (str_starts_with($model, 'gpt-') || $model === 'gemini-3.8-flash') {
-            $model = 'gemini-flash-latest';
+            $model = 'gemini-2.5-flash-lite';
         }
 
         $rawContents = [];
@@ -461,48 +462,73 @@ PROMPT;
             'gemini-2.5-flash',
         ])));
 
-        $payload = [
-            'systemInstruction' => ['parts' => [['text' => $systemPrompt]]],
-            'contents' => $contents,
-            'generationConfig' => [
-                'temperature' => 0.3,
-                'responseMimeType' => 'application/json',
-            ],
+        $generationConfig = [
+            'temperature' => 0.3,
+            'responseMimeType' => 'application/json',
         ];
 
         $response = null;
+        $lastConnError = null;
         foreach ($candidateModels as $index => $candidateModel) {
             $endpoint = "https://generativelanguage.googleapis.com/v1beta/models/{$candidateModel}:generateContent?key={$apiKey}";
-            $response = Http::connectTimeout(10)
-                ->timeout(45)
-                ->withHeaders(['Expect' => ''])
-                ->withOptions([
-                    'force_ip_resolve' => 'v4',
-                    'version' => '1.1',
-                    'on_stats' => function (TransferStats $stats): void {
-                        $handlerStats = $stats->getHandlerStats();
-                        $ip = (string) ($handlerStats['primary_ip'] ?? '');
-                        $dns = round((float) ($handlerStats['namelookup_time'] ?? 0), 2);
-                        $conn = round((float) ($handlerStats['connect_time'] ?? 0), 2);
-                        $pre = round((float) ($handlerStats['pretransfer_time'] ?? 0), 2);
-                        $this->lastTransferDiag = "ip={$ip}, dns={$dns}s, tcp={$conn}s, tls={$pre}s";
-                    },
-                ])
-                ->post($endpoint, $payload);
-
-            if ($response->successful()) {
-                break;
+            $modelConfig = $generationConfig;
+            if (str_contains($candidateModel, '2.5') || str_contains($candidateModel, 'flash-latest')) {
+                $modelConfig['thinkingConfig'] = ['thinkingBudget' => 0];
             }
 
-            // Fail over to secondary fast model only on temporary 503/429 or 404 model unavailability
-            if (! in_array($response->status(), [429, 503, 404], true) || $index === count($candidateModels) - 1) {
-                break;
+            $payload = [
+                'systemInstruction' => ['parts' => [['text' => $systemPrompt]]],
+                'contents' => $contents,
+                'generationConfig' => $modelConfig,
+            ];
+
+            try {
+                $response = Http::connectTimeout(8)
+                    ->timeout(18)
+                    ->withHeaders(['Expect' => ''])
+                    ->withOptions([
+                        'force_ip_resolve' => 'v4',
+                        'version' => '1.1',
+                        'on_stats' => function (TransferStats $stats): void {
+                            $handlerStats = $stats->getHandlerStats();
+                            $ip = (string) ($handlerStats['primary_ip'] ?? '');
+                            $dns = round((float) ($handlerStats['namelookup_time'] ?? 0), 2);
+                            $conn = round((float) ($handlerStats['connect_time'] ?? 0), 2);
+                            $pre = round((float) ($handlerStats['pretransfer_time'] ?? 0), 2);
+                            $this->lastTransferDiag = "ip={$ip}, dns={$dns}s, tcp={$conn}s, tls={$pre}s";
+                        },
+                    ])
+                    ->post($endpoint, $payload);
+
+                // Retry same model without thinkingConfig if model rejects it with HTTP 400
+                if ($response->status() === 400 && isset($modelConfig['thinkingConfig'])) {
+                    unset($payload['generationConfig']['thinkingConfig']);
+                    $response = Http::connectTimeout(8)
+                        ->timeout(18)
+                        ->withHeaders(['Expect' => ''])
+                        ->withOptions(['force_ip_resolve' => 'v4', 'version' => '1.1'])
+                        ->post($endpoint, $payload);
+                }
+
+                if ($response->successful()) {
+                    break;
+                }
+
+                if (! in_array($response->status(), [429, 503, 404], true) || $index === count($candidateModels) - 1) {
+                    break;
+                }
+            } catch (ConnectionException $e) {
+                $lastConnError = $e->getMessage();
+                $response = null;
+                if ($index === count($candidateModels) - 1) {
+                    throw $e;
+                }
             }
         }
 
         if (! $response || ! $response->successful()) {
             $status = $response ? $response->status() : 0;
-            $body = $response ? Str::limit($response->body(), 200) : 'Sin respuesta';
+            $body = $response ? Str::limit($response->body(), 200) : ($lastConnError ?: 'Sin respuesta');
             $this->lastLlmError = "Gemini HTTP {$status}: {$body}";
             Log::warning('[NEXORA][Agent] '.$this->lastLlmError);
 
