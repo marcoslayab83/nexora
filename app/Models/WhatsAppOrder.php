@@ -11,6 +11,8 @@ class WhatsAppOrder extends Model
 
     public const STATE_SELLING_AND_CLOSING = 'SELLING_AND_CLOSING';
 
+    public const STATE_AWAITING_DELIVERY_QUOTE = 'AWAITING_DELIVERY_QUOTE';
+
     public const STATE_PAYMENT_VERIFICATION = 'PAYMENT_VERIFICATION';
 
     public const STATE_PENDING_STORE_APPROVAL = 'PENDING_STORE_APPROVAL';
@@ -31,6 +33,8 @@ class WhatsAppOrder extends Model
         'items_json',
         'subtotal_usd',
         'delivery_fee_usd',
+        'delivery_quote_requested_at',
+        'delivery_quote_received_at',
         'total_usd',
         'exchange_rate_bs',
         'total_bs',
@@ -58,6 +62,8 @@ class WhatsAppOrder extends Model
             'delivery_data' => 'array',
             'subtotal_usd' => 'decimal:4',
             'delivery_fee_usd' => 'decimal:4',
+            'delivery_quote_requested_at' => 'datetime',
+            'delivery_quote_received_at' => 'datetime',
             'total_usd' => 'decimal:4',
             'exchange_rate_bs' => 'decimal:6',
             'total_bs' => 'decimal:2',

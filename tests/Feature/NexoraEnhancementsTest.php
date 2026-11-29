@@ -558,7 +558,8 @@ class NexoraEnhancementsTest extends TestCase
         $conv = Conversation::query()->where('remote_jid', '584141239999@s.whatsapp.net')->firstOrFail();
         $lastOut = Message::query()->where('conversation_id', $conv->id)->where('direction', 'outbound')->latest('id')->firstOrFail();
         $this->assertStringContainsString('Combo Clásico', $lastOut->body);
-        $this->assertStringContainsString('$4.50', $lastOut->body);
+        $this->assertStringContainsString('Bs. 204,75', $lastOut->body);
+        $this->assertStringNotContainsString('$4.50', $lastOut->body);
 
         // Now enable Gemini API key and simulate consecutive user message -> Gemini payload must alternate roles
         BusinessAgentSetting::query()->where('branch_code', 'main')->update(['llm_api_key' => 'gem-key-test']);
@@ -714,5 +715,98 @@ class NexoraEnhancementsTest extends TestCase
             ->call('loadContextTemplate')
             ->assertSet('extensive_business_context', fn ($val) => str_contains((string) $val, '- Combo Supremo (3 pasteles sabores a elegir).')
                 && ! str_contains((string) $val, 'Combo Trío Pastelero'));
+    }
+
+    public function test_delivery_quote_workflow_asks_driver_and_sends_combined_bs_total_to_customer(): void
+    {
+        Setting::setValue('evolution_api_url', 'https://evo.centralces.pro', 'whatsapp');
+        Setting::setValue('evolution_api_key', 'evo-key', 'whatsapp');
+        Setting::setValue('evolution_instance', 'nexora', 'whatsapp');
+        Setting::setValue('evolution_webhook_secret', 'wh-sec', 'whatsapp');
+
+        $pastelCarne = Product::query()->where('sku', 'PAS-CARNE')->firstOrFail(); // $1.25 -> 2 = $2.50 = Bs 113.75 at 45.5
+
+        BusinessAgentSetting::query()->updateOrCreate(
+            ['branch_code' => 'main'],
+            [
+                'business_name' => 'Nexora Test',
+                'gratitude_greeting' => '¡Hola! Bienvenido.',
+                'extensive_business_context' => "MÉTODOS DE PAGO:\nPago Móvil Banesco 0414-0000000 J-40123456-7",
+                'delivery_provider_phone' => '584127778899',
+                'llm_provider' => 'openai',
+                'llm_api_key' => 'sk-test-quote',
+                'llm_model' => 'gpt-4o-mini',
+                'is_active' => true,
+            ]
+        );
+
+        Http::fake([
+            'https://api.openai.com/v1/chat/completions' => Http::response([
+                'choices' => [[
+                    'message' => [
+                        'content' => json_encode([
+                            'reply' => 'Ya enviamos tu dirección al delivery para cotizar el envío. En breve te enviamos el total en Bs.',
+                            'next_state' => 'AWAITING_DELIVERY_QUOTE',
+                            'request_delivery_quote' => true,
+                            'order_items' => [
+                                ['item_type' => 'product', 'product_id' => $pastelCarne->id, 'name' => $pastelCarne->name, 'quantity' => 2],
+                            ],
+                            'delivery_data' => [
+                                'Nombre del cliente' => 'María Pérez',
+                                'Teléfono' => '04141112233',
+                                'Dirección exacta' => 'Av. Principal Las Mercedes #14',
+                                'Punto de referencia' => 'Portón azul',
+                            ],
+                            'payment_data' => ['has_proof' => false],
+                        ]),
+                    ],
+                ]],
+            ], 200),
+            'https://evo.centralces.pro/message/sendText/*' => Http::response(['key' => ['id' => 'EVO-QUOTE-OK']], 200),
+        ]);
+
+        // 1. Customer orders & gives address -> AI requests delivery quote
+        $this->postJson('/api/whatsapp/webhook?secret=wh-sec', [
+            'event' => 'messages.upsert',
+            'data' => [
+                'key' => ['remoteJid' => '584141112233@s.whatsapp.net', 'fromMe' => false, 'id' => 'DQ-1'],
+                'pushName' => 'María Pérez',
+                'message' => ['conversation' => 'Quiero 2 pasteles de carne para Av. Principal Las Mercedes #14, portón azul'],
+            ],
+        ])->assertOk();
+
+        $order = WhatsAppOrder::query()->latest('id')->firstOrFail();
+        $this->assertEquals(WhatsAppOrder::STATE_AWAITING_DELIVERY_QUOTE, $order->status);
+        $this->assertNotNull($order->delivery_quote_requested_at);
+
+        // Verify delivery provider received the quote request with address
+        Http::assertSent(fn ($req) => str_contains($req->url(), 'sendText/nexora')
+            && ($req['number'] ?? '') === '584127778899'
+            && str_contains((string) ($req['text'] ?? ''), 'COTIZACIÓN DE DELIVERY')
+            && str_contains((string) ($req['text'] ?? ''), 'Av. Principal Las Mercedes #14'));
+
+        // 2. Delivery provider replies with shipping fee "100 Bs"
+        $this->postJson('/api/whatsapp/webhook?secret=wh-sec', [
+            'event' => 'messages.upsert',
+            'data' => [
+                'key' => ['remoteJid' => '584127778899@s.whatsapp.net', 'fromMe' => false, 'id' => 'DQ-DRIVER-1'],
+                'pushName' => 'Delivery',
+                'message' => ['conversation' => '100 Bs'],
+            ],
+        ])->assertOk();
+
+        $order->refresh();
+        $this->assertEquals(WhatsAppOrder::STATE_SELLING_AND_CLOSING, $order->status);
+        $this->assertNotNull($order->delivery_quote_received_at);
+        $this->assertEquals(213.75, (float) $order->total_bs);
+
+        // Customer received combined Bs-only total + payment info
+        Http::assertSent(fn ($req) => str_contains($req->url(), 'sendText/nexora')
+            && ($req['number'] ?? '') === '584141112233'
+            && str_contains((string) ($req['text'] ?? ''), 'Subtotal del pedido:* Bs. 113,75')
+            && str_contains((string) ($req['text'] ?? ''), 'Costo del delivery:* Bs. 100,00')
+            && str_contains((string) ($req['text'] ?? ''), 'TOTAL A PAGAR:* Bs. 213,75')
+            && str_contains((string) ($req['text'] ?? ''), 'Pago Móvil Banesco')
+            && ! str_contains((string) ($req['text'] ?? ''), '$2.50'));
     }
 }

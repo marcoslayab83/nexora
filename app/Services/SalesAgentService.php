@@ -44,21 +44,19 @@ class SalesAgentService
             ->get();
 
         foreach ($products as $p) {
-            $usd = number_format((float) $p->sale_price_usd, 2);
             $bs = number_format(CurrencyHelper::toBs((float) $p->sale_price_usd, $rate), 2, ',', '.');
-            $catalogLines[] = "- [product_id:{$p->id}] {$p->name} | Stock: ".(int) $p->stock_qty." | Precio: \${$usd} (Bs. {$bs})";
+            $catalogLines[] = "- [product_id:{$p->id}] {$p->name} | Stock: ".(int) $p->stock_qty." | Precio: Bs. {$bs}";
         }
 
         $combos = Combo::query()->where('is_active', true)->with('slots.options.product')->orderBy('name')->get();
         foreach ($combos as $c) {
-            $usd = number_format((float) $c->promo_price_usd, 2);
             $bs = number_format(CurrencyHelper::toBs((float) $c->promo_price_usd, $rate), 2, ',', '.');
             $slotInfo = $c->slots->map(function ($s) {
                 $opts = $s->options->map(fn ($o) => "[product_id:{$o->product_id}] {$o->product?->name}")->implode(', ');
 
                 return "{$s->label} (elegir {$s->required_qty}: {$opts})";
             })->implode('; ');
-            $catalogLines[] = "- [combo_id:{$c->id}] COMBO {$c->name} | Precio: \${$usd} (Bs. {$bs}) | Opciones: {$slotInfo}";
+            $catalogLines[] = "- [combo_id:{$c->id}] COMBO {$c->name} | Precio: Bs. {$bs} | Opciones: {$slotInfo}";
         }
 
         $methods = PaymentMethod::active()->get()
@@ -70,8 +68,10 @@ class SalesAgentService
             'order_code' => $order->order_code,
             'status' => $order->status,
             'items' => $order->items_json ?? [],
-            'total_usd' => (float) $order->total_usd,
+            'subtotal_bs' => CurrencyHelper::toBs((float) $order->subtotal_usd, $rate),
+            'delivery_fee_bs' => CurrencyHelper::toBs((float) $order->delivery_fee_usd, $rate),
             'total_bs' => (float) $order->total_bs,
+            'delivery_quote_received' => $order->delivery_quote_received_at !== null,
             'delivery_data' => $order->delivery_data ?? [],
             'payment_reference' => $order->payment_reference,
         ], JSON_UNESCAPED_UNICODE) : 'Ninguno aún';
@@ -82,10 +82,18 @@ class SalesAgentService
             ? "\n=== SALUDO DE GRATITUD OBLIGATORIO (SOLO EN ESTE PRIMER MENSAJE) ===\nDirectriz inicial: \"{$settings->gratitude_greeting}\"\n"
             : "\n=== REGLA DE CONTINUIDAD CONVERSACIONAL ===\nEl saludo inicial ya fue enviado. NO repitas el saludo de gratitud ni frases de bienvenida; responde directo a lo que solicita el cliente.\n";
 
+        $hasDeliveryPhone = trim((string) $settings->delivery_provider_phone) !== '';
+        $deliveryQuoteRule = $hasDeliveryPhone
+            ? "   - COTIZACIÓN DE DELIVERY AUTOMÁTICA: Cuando ya tengas los ítems en \"order_items\" Y los datos de entrega del cliente (nombre, teléfono, dirección exacta/referencia), si delivery_quote_received es false y el cliente NO pidió retiro en tienda:\n     * NO envíes el monto total ni los datos bancarios todavía.\n     * Devuelve \"request_delivery_quote\": true y \"next_state\": \"AWAITING_DELIVERY_QUOTE\".\n     * Dile brevemente al cliente que ya enviaste sus datos al delivery para confirmar la tarifa de envío y en un momento le darás el monto total en Bs. (pedido + delivery).\n   - Si delivery_quote_received es true (o si el cliente indicó retiro en tienda): ya puedes mostrar el total único en Bolívares (pedido + delivery) y enviar los datos de pago para recibir el comprobante."
+            : "   - Calcula el total en Bolívares (Bs.), envía los datos de pago indicados en el contexto y pide el comprobante.";
+
         return <<<PROMPT
 Eres el Agente Virtual de Cierre de Ventas y Despacho de "{$settings->business_name}".
 Responde siempre en español con tono amable, claro y profesional adaptado a Venezuela.
 {$greetingBlock}
+=== REGLA DE MONEDA (SOLO BOLÍVARES) ===
+- TODOS los precios, subtotales, tarifas y totales que muestres al cliente deben expresarse ÚNICAMENTE en Bolívares (Bs.), usando los valores ya convertidos con la tasa BCV ({$rate} Bs/USD). NO muestres precios en dólares ($) al cliente.
+
 === CONTEXTO EXTENSO Y REGLAS DEL NEGOCIO ===
 {$settings->extensive_business_context}
 
@@ -109,23 +117,27 @@ Borrador actual de pedido: {$orderSnapshot}
 2. Si estado es SELLING_AND_CLOSING:
    - PROHIBIDO volver a enviar el saludo de gratitud o bienvenida; ve directo a atender al cliente.
    - Resuelve dudas usando el contexto extenso y el inventario real (no inventes productos ni precios fuera del catálogo).
-   - Arma el pedido en "order_items" usando los product_id o combo_id exactos, calcula totales en USD y Bs. (tasa {$rate}).
+   - Arma el pedido en "order_items" usando los product_id o combo_id exactos.
    - Solicita TODOS los datos obligatorios para el delivery que falten en "delivery_data".
-   - Envía los datos de pago indicados en el contexto del negocio y pide el comprobante (foto o referencia/monto/banco/fecha).
+{$deliveryQuoteRule}
    - SOLO cuando el cliente envíe un comprobante o referencia real de pago, coloca payment_data.has_proof = true y next_state = "PAYMENT_VERIFICATION".
-3. Si estado es PAYMENT_VERIFICATION o PENDING_STORE_APPROVAL:
+3. Si estado es AWAITING_DELIVERY_QUOTE:
+   - PROHIBIDO repetir el saludo inicial de gratitud.
+   - Indica amablemente al cliente que ya estamos esperando la respuesta del delivery con el costo de envío para enviarle el total único en Bs. y los datos de pago.
+4. Si estado es PAYMENT_VERIFICATION o PENDING_STORE_APPROVAL:
    - PROHIBIDO repetir el saludo inicial de gratitud.
    - Indica al cliente que su comprobante ya fue recibido y está siendo validado por el equipo de la tienda para despachar su pedido.
    - Si envía datos corregidos o adicionales, extráelos en payment_data y mantén next_state = "PENDING_STORE_APPROVAL".
-4. Si estado es APPROVED_AND_DISPATCHED:
+5. Si estado es APPROVED_AND_DISPATCHED:
    - PROHIBIDO repetir el saludo inicial de gratitud.
    - Confirma que su pedido ya fue aprobado y despachado, o pregúntale si desea realizar un nuevo pedido.
 
 === FORMATO DE RESPUESTA OBLIGATORIO (JSON VÁLIDO SIN MARKDOWN) ===
 Responde ÚNICAMENTE con un objeto JSON con esta estructura exacta:
 {
-  "reply": "Mensaje claro para enviar al cliente por WhatsApp",
-  "next_state": "GREETING|SELLING_AND_CLOSING|PAYMENT_VERIFICATION|PENDING_STORE_APPROVAL",
+  "reply": "Mensaje claro para enviar al cliente por WhatsApp (precios solo en Bs.)",
+  "next_state": "GREETING|SELLING_AND_CLOSING|AWAITING_DELIVERY_QUOTE|PAYMENT_VERIFICATION|PENDING_STORE_APPROVAL",
+  "request_delivery_quote": false,
   "order_items": [
     {"item_type": "product", "product_id": 1, "name": "Pastel de Carne Molida", "quantity": 2}
   ],
@@ -197,6 +209,10 @@ PROMPT;
             $llmOutput,
             $inboundMessage
         );
+
+        if ($order && $order->status === WhatsAppOrder::STATE_AWAITING_DELIVERY_QUOTE && $order->delivery_quote_requested_at === null) {
+            $this->dispatchDeliveryQuoteRequest($settings, $order);
+        }
 
         $conversation->update([
             'agent_state' => $order?->status ?? $nextState,
@@ -599,6 +615,16 @@ PROMPT;
             ];
         }
 
+        if ($state === WhatsAppOrder::STATE_AWAITING_DELIVERY_QUOTE) {
+            return [
+                'reply' => 'Seguimos esperando que el servicio de delivery nos confirme la tarifa de envío para sumarla a tu pedido y enviarte el monto total en Bolívares.',
+                'next_state' => WhatsAppOrder::STATE_AWAITING_DELIVERY_QUOTE,
+                'order_items' => $order?->items_json ?? [],
+                'delivery_data' => $order?->delivery_data ?? [],
+                'payment_data' => ['has_proof' => false],
+            ];
+        }
+
         if ($explicitMenuRequest) {
             return [
                 'reply' => $this->evolution->buildLiveMenuMessage()."\n\n¿Qué te gustaría ordenar?",
@@ -622,7 +648,7 @@ PROMPT;
             $summary = collect($mergedItems)->map(fn ($i) => "• {$i['quantity']}x {$i['name']}")->implode("\n");
 
             return [
-                'reply' => "¡Perfecto! Anoté en tu pedido:\n{$summary}\n\n*Total estimado:* \$".number_format($totalUsd, 2)." (Bs. {$totalBs})\n\nPara completar el despacho, envíame tus datos de entrega:\n{$fields}\n\nY el comprobante o número de referencia al pagar.",
+                'reply' => "¡Perfecto! Anoté en tu pedido:\n{$summary}\n\n*Subtotal del pedido:* Bs. {$totalBs}\n\nPara cotizar el delivery y enviarte el total completo, indícame tus datos de entrega:\n{$fields}",
                 'next_state' => WhatsAppOrder::STATE_SELLING_AND_CLOSING,
                 'order_items' => $mergedItems,
                 'delivery_data' => $order?->delivery_data ?? [],
@@ -709,8 +735,16 @@ PROMPT;
             return WhatsAppOrder::STATE_PENDING_STORE_APPROVAL;
         }
 
+        if ((bool) ($llmOutput['request_delivery_quote'] ?? false) || $requested === WhatsAppOrder::STATE_AWAITING_DELIVERY_QUOTE) {
+            return WhatsAppOrder::STATE_AWAITING_DELIVERY_QUOTE;
+        }
+
         if ($currentState === WhatsAppOrder::STATE_PENDING_STORE_APPROVAL) {
             return WhatsAppOrder::STATE_PENDING_STORE_APPROVAL;
+        }
+
+        if ($currentState === WhatsAppOrder::STATE_AWAITING_DELIVERY_QUOTE) {
+            return WhatsAppOrder::STATE_AWAITING_DELIVERY_QUOTE;
         }
 
         return WhatsAppOrder::STATE_SELLING_AND_CLOSING;
@@ -739,9 +773,13 @@ PROMPT;
         $rate = CurrencyHelper::activeRate();
         $finalItems = ! empty($items) ? $items : ($order?->items_json ?? []);
         $subtotal = round(collect($finalItems)->sum(fn ($i) => ((float) ($i['unit_price_usd'] ?? 0)) * ((int) ($i['quantity'] ?? 1))), 4);
-        $deliveryFee = isset($llmOutput['delivery_fee_usd']) && is_numeric($llmOutput['delivery_fee_usd'])
-            ? max(0, (float) $llmOutput['delivery_fee_usd'])
-            : (float) ($order?->delivery_fee_usd ?? 0);
+        if ($order && $order->delivery_quote_received_at !== null) {
+            $deliveryFee = (float) $order->delivery_fee_usd;
+        } else {
+            $deliveryFee = isset($llmOutput['delivery_fee_usd']) && is_numeric($llmOutput['delivery_fee_usd'])
+                ? max(0, (float) $llmOutput['delivery_fee_usd'])
+                : (float) ($order?->delivery_fee_usd ?? 0);
+        }
         $totalUsd = round($subtotal + $deliveryFee, 4);
         $totalBs = round($totalUsd * $rate, 2);
 
@@ -791,6 +829,214 @@ PROMPT;
             'order_code' => 'WA-'.now()->format('Ymd-His').'-'.Str::upper(Str::random(3)),
             ...$payload,
         ]);
+    }
+
+    /**
+     * Sends customer delivery details to delivery_provider_phone to obtain the delivery fee quote.
+     */
+    public function dispatchDeliveryQuoteRequest(BusinessAgentSetting $settings, WhatsAppOrder $order): bool
+    {
+        $deliveryPhone = trim((string) $settings->delivery_provider_phone);
+        if ($deliveryPhone === '') {
+            Log::warning("[NEXORA][Agent] No hay delivery_provider_phone configurado para cotizar orden {$order->order_code}");
+
+            return false;
+        }
+
+        $requiredFields = $settings->delivery_required_fields ?: BusinessAgentSetting::defaultDeliveryFields();
+        $collected = $order->delivery_data ?? [];
+        $itemsSummary = collect($order->items_json ?? [])
+            ->map(fn ($i) => ($i['quantity'] ?? 1).'x '.($i['name'] ?? 'Artículo'))
+            ->implode(', ');
+
+        $lines = [
+            "🛵 *COTIZACIÓN DE DELIVERY — {$settings->business_name}*",
+            "Orden: *{$order->order_code}*",
+            '',
+        ];
+
+        foreach ($requiredFields as $field) {
+            $val = $collected[$field] ?? null;
+            if ((! is_string($val) || trim($val) === '') && str_contains(mb_strtolower($field), 'paquete')) {
+                $val = $itemsSummary ?: 'Por confirmar';
+            }
+            if ((! is_string($val) || trim($val) === '') && str_contains(mb_strtolower($field), 'nombre')) {
+                $val = $order->customer?->displayName() ?? 'Cliente';
+            }
+            if ((! is_string($val) || trim($val) === '') && str_contains(mb_strtolower($field), 'tel')) {
+                $val = $order->customer ? '+'.$order->customer->phone : 'Por confirmar';
+            }
+            if (is_string($val) && trim($val) !== '') {
+                $lines[] = "*{$field}:* ".trim($val);
+            }
+        }
+
+        if ($itemsSummary !== '' && ! collect($lines)->contains(fn ($l) => str_contains($l, $itemsSummary))) {
+            $lines[] = "*Pedido:* {$itemsSummary}";
+        }
+
+        $lines[] = '';
+        $lines[] = 'Por favor responde con el *monto del envío* (ej: `250 Bs` o `2.50 $`) para sumarlo y enviárselo al cliente.';
+
+        $res = $this->evolution->sendText($deliveryPhone, implode("\n", $lines));
+        if ($res['ok'] ?? false) {
+            $order->update(['delivery_quote_requested_at' => now()]);
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * Parses a delivery driver's reply with the shipping fee and notifies the customer with the combined total in Bs.
+     */
+    public function handleDeliveryProviderReply(string $rawBody): ?WhatsAppOrder
+    {
+        $cleanBody = trim($rawBody);
+        if ($cleanBody === '') {
+            return null;
+        }
+
+        $order = null;
+        if (preg_match('/(WA-[0-9]{8}-[0-9]{6}-[A-Z0-9]{3})/i', $cleanBody, $m)) {
+            $order = WhatsAppOrder::query()
+                ->where('order_code', strtoupper($m[1]))
+                ->where('status', WhatsAppOrder::STATE_AWAITING_DELIVERY_QUOTE)
+                ->first();
+        }
+
+        $order ??= WhatsAppOrder::query()
+            ->where('status', WhatsAppOrder::STATE_AWAITING_DELIVERY_QUOTE)
+            ->orderByDesc('delivery_quote_requested_at')
+            ->orderByDesc('id')
+            ->first();
+
+        if (! $order) {
+            return null;
+        }
+
+        $rate = CurrencyHelper::activeRate();
+        $feeUsd = $this->parseDeliveryFeeUsd($cleanBody, $rate);
+        if ($feeUsd === null) {
+            return null;
+        }
+
+        return $this->applyDeliveryFeeAndNotifyCustomer($order, $feeUsd, notifyDriver: true);
+    }
+
+    public function applyDeliveryFeeAndNotifyCustomer(WhatsAppOrder $order, float $feeUsd, bool $notifyDriver = false): WhatsAppOrder
+    {
+        $order->loadMissing(['customer', 'conversation', 'businessAgentSetting']);
+        $rate = CurrencyHelper::activeRate();
+
+        $subtotalUsd = (float) $order->subtotal_usd;
+        $feeUsd = round(max(0.0, $feeUsd), 4);
+        $totalUsd = round($subtotalUsd + $feeUsd, 4);
+        $totalBs = round($totalUsd * $rate, 2);
+
+        $deliveryData = $order->delivery_data ?? [];
+        $feeBsFormatted = number_format(CurrencyHelper::toBs($feeUsd, $rate), 2, ',', '.');
+        $totalBsFormatted = number_format($totalBs, 2, ',', '.');
+        $subtotalBsFormatted = number_format(CurrencyHelper::toBs($subtotalUsd, $rate), 2, ',', '.');
+        $deliveryData['Costo Delivery'] = "Bs. {$feeBsFormatted}";
+
+        $order->update([
+            'delivery_fee_usd' => $feeUsd,
+            'delivery_quote_received_at' => now(),
+            'exchange_rate_bs' => $rate,
+            'total_usd' => $totalUsd,
+            'total_bs' => $totalBs,
+            'delivery_data' => $deliveryData,
+            'status' => WhatsAppOrder::STATE_SELLING_AND_CLOSING,
+        ]);
+
+        $order->conversation?->update([
+            'agent_state' => WhatsAppOrder::STATE_SELLING_AND_CLOSING,
+        ]);
+
+        $settings = $order->businessAgentSetting ?? BusinessAgentSetting::activeDefault();
+        if ($notifyDriver && $settings && trim((string) $settings->delivery_provider_phone) !== '') {
+            $this->evolution->sendText(
+                $settings->delivery_provider_phone,
+                "✅ Tarifa de envío registrada para la orden *{$order->order_code}* (Bs. {$feeBsFormatted}). Ya notificamos el total al cliente."
+            );
+        }
+
+        if ($order->conversation) {
+            $itemsLines = collect($order->items_json ?? [])
+                ->map(fn ($i) => '• '.($i['quantity'] ?? 1).'x '.($i['name'] ?? 'Producto'))
+                ->implode("\n");
+
+            $paymentInfo = $this->extractPaymentContextSection($settings?->extensive_business_context ?? '');
+            if ($paymentInfo === '') {
+                $paymentInfo = PaymentMethod::active()->get()->map(fn ($m) => "• {$m->name}")->implode("\n");
+            }
+
+            $msgLines = [
+                '¡Listo! Ya confirmamos el costo de envío para tu pedido:',
+            ];
+            if ($itemsLines !== '') {
+                $msgLines[] = $itemsLines;
+            }
+            $msgLines[] = '';
+            $msgLines[] = "*Subtotal del pedido:* Bs. {$subtotalBsFormatted}";
+            $msgLines[] = "*Costo del delivery:* Bs. {$feeBsFormatted}";
+            $msgLines[] = "*TOTAL A PAGAR:* Bs. {$totalBsFormatted}";
+            $msgLines[] = '';
+            $msgLines[] = '*Datos para realizar tu pago:*';
+            $msgLines[] = $paymentInfo;
+            $msgLines[] = '';
+            $msgLines[] = 'Al realizar el pago, envíame la foto del comprobante o el número de referencia (con banco y monto) para validar y despachar tu pedido.';
+
+            $this->evolution->sendAndRecordMessage($order->conversation, implode("\n", $msgLines));
+        }
+
+        return $order->fresh();
+    }
+
+    protected function parseDeliveryFeeUsd(string $rawBody, float $rate): ?float
+    {
+        $stripped = preg_replace('/WA-[0-9]{8}-[0-9]{6}-[A-Z0-9]{3}/i', '', $rawBody) ?? $rawBody;
+        if (! preg_match('/([0-9]+(?:[.,][0-9]{1,2})?)/', $stripped, $m)) {
+            return null;
+        }
+
+        $numStr = $m[1];
+        if (str_contains($numStr, ',') && str_contains($numStr, '.')) {
+            $numStr = str_replace('.', '', $numStr);
+            $numStr = str_replace(',', '.', $numStr);
+        } elseif (str_contains($numStr, ',')) {
+            $numStr = str_replace(',', '.', $numStr);
+        }
+
+        $amount = (float) $numStr;
+        if ($amount <= 0) {
+            return null;
+        }
+
+        $lower = Str::lower(Str::ascii($stripped));
+        $explicitUsd = str_contains($stripped, '$') || preg_match('/\b(usd|dolar|dolares)\b/', $lower) === 1;
+        $explicitVes = preg_match('/\b(bs\.?|bolivar|bolivares|ves)\b/', $lower) === 1;
+
+        if ($explicitUsd && ! $explicitVes) {
+            return round($amount, 4);
+        }
+
+        if ($explicitVes || $amount >= 20) {
+            return $rate > 0 ? round($amount / $rate, 4) : round($amount, 4);
+        }
+
+        return round($amount, 4);
+    }
+
+    protected function extractPaymentContextSection(string $context): string
+    {
+        if (preg_match('/M[ÉE]TODOS DE PAGO[\s\S]*?(?=\n[A-ZÁÉÍÓÚÑ\s]{4,}:|\z)/iu', $context, $m)) {
+            return trim($m[0]);
+        }
+
+        return '';
     }
 
     /**

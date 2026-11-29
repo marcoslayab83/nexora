@@ -196,9 +196,8 @@ class EvolutionApiService
         if ($combos->isNotEmpty()) {
             $lines[] = '*COMBOS PROMOCIONALES (A tu gusto):*';
             foreach ($combos as $combo) {
-                $usd = number_format((float) $combo->promo_price_usd, 2);
                 $bs = number_format(CurrencyHelper::toBs((float) $combo->promo_price_usd, $rate), 2, ',', '.');
-                $lines[] = "• *{$combo->name}* — \${$usd} (Bs. {$bs})";
+                $lines[] = "• *{$combo->name}* — Bs. {$bs}";
             }
             $lines[] = '';
         }
@@ -214,9 +213,8 @@ class EvolutionApiService
         if ($pasteles->isNotEmpty()) {
             $lines[] = '*PASTELES DISPONIBLES:*';
             foreach ($pasteles as $p) {
-                $usd = number_format((float) $p->sale_price_usd, 2);
                 $bs = number_format(CurrencyHelper::toBs((float) $p->sale_price_usd, $rate), 2, ',', '.');
-                $lines[] = "• {$p->name} — \${$usd} (Bs. {$bs})";
+                $lines[] = "• {$p->name} — Bs. {$bs}";
             }
             $lines[] = '';
         }
@@ -232,9 +230,8 @@ class EvolutionApiService
         if ($bebidas->isNotEmpty()) {
             $lines[] = '*BEBIDAS Y SNACKS:*';
             foreach ($bebidas as $b) {
-                $usd = number_format((float) $b->sale_price_usd, 2);
                 $bs = number_format(CurrencyHelper::toBs((float) $b->sale_price_usd, $rate), 2, ',', '.');
-                $lines[] = "• {$b->name} — \${$usd} (Bs. {$bs})";
+                $lines[] = "• {$b->name} — Bs. {$bs}";
             }
             $lines[] = '';
         }

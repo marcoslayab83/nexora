@@ -157,6 +157,12 @@ class WhatsAppWebhookService
             return [$conversation, $message, $duplicate];
         });
 
+        if (! $fromMe && $isDeliveryProvider && ! $isDuplicateContent) {
+            $this->salesAgent->handleDeliveryProviderReply((string) $savedMessage->body);
+
+            return ['processed' => true, 'message_id' => $savedMessage->id];
+        }
+
         if (! $fromMe && ! $isDeliveryProvider && ! $isDuplicateContent && $conversation->status === 'bot') {
             $imageBase64 = null;
             $imageMime = null;

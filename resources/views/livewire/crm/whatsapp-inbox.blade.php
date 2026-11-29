@@ -118,7 +118,11 @@
                             </div>
                             <div class="flex items-center gap-3">
                                 <div class="text-right font-bold text-slate-800">
-                                    Total: ${{ number_format((float)$activeOrder->total_usd, 2) }} (Bs. {{ number_format((float)$activeOrder->total_bs, 2, ',', '.') }})
+                                    <div>Total: Bs. {{ number_format((float)$activeOrder->total_bs, 2, ',', '.') }}</div>
+                                    <div class="text-[10px] font-normal text-slate-500">
+                                        Pedido: Bs. {{ number_format(\App\Support\CurrencyHelper::toBs((float)$activeOrder->subtotal_usd), 2, ',', '.') }}
+                                        • Delivery: Bs. {{ number_format(\App\Support\CurrencyHelper::toBs((float)$activeOrder->delivery_fee_usd), 2, ',', '.') }}
+                                    </div>
                                 </div>
                                 <button type="button" wire:click="deleteOrder({{ $activeOrder->id }})"
                                     wire:confirm="¿Eliminar la orden {{ $activeOrder->order_code }}? Se quitará de pendientes por aprobar."
@@ -176,8 +180,16 @@
                         </div>
 
                         {{-- Delivery Fields --}}
-                        <div class="bg-white p-3 rounded-lg border border-slate-200">
-                            <div class="font-bold text-slate-800 mb-2">Datos para el Proveedor de Delivery</div>
+                        <div class="bg-white p-3 rounded-lg border border-slate-200 space-y-2.5">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div class="font-bold text-slate-800">Datos para el Proveedor de Delivery</div>
+                                <div class="flex items-center gap-1.5">
+                                    <input type="number" step="0.01" min="0" wire:model="manualDeliveryFeeBs" placeholder="Tarifa Delivery (Bs.)" class="w-36 rounded border border-slate-300 px-2 py-1 text-[11px]">
+                                    <button type="button" wire:click="setManualDeliveryFeeAndNotify" class="px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-600 text-white font-semibold text-[11px]">
+                                        Fijar Delivery y Enviar Total
+                                    </button>
+                                </div>
+                            </div>
                             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                                 @foreach($approvalDeliveryData as $fieldLabel => $fieldVal)
                                     <div>

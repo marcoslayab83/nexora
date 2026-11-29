@@ -71,6 +71,7 @@ class WhatsAppOrderDispatchService
                 : ($lockedOrder->paymentMethod ?? PaymentMethod::active()->firstOrFail());
 
             $rate = CurrencyHelper::activeRate();
+            $deliveryFeeUsd = (float) ($lockedOrder->delivery_fee_usd ?? 0);
             $orderTotalUsd = collect($checkoutItems)->sum(function ($it) {
                 if ($it['item_type'] === 'product') {
                     return (float) \App\Models\Product::query()->whereKey($it['product_id'])->value('sale_price_usd') * $it['quantity'];
@@ -78,6 +79,7 @@ class WhatsAppOrderDispatchService
 
                 return (float) Combo::query()->whereKey($it['combo_id'])->value('promo_price_usd') * $it['quantity'];
             });
+            $combinedTotalUsd = round($orderTotalUsd + $deliveryFeeUsd, 4);
 
             $reference = trim((string) ($referenceOverride ?? $lockedOrder->payment_reference ?? ''));
             if ($method->requires_reference && $reference === '') {
@@ -88,7 +90,7 @@ class WhatsAppOrderDispatchService
                 ? $amountOverride
                 : ($lockedOrder->payment_amount && (float) $lockedOrder->payment_amount > 0
                     ? (float) $lockedOrder->payment_amount
-                    : ($method->currency === 'VES' ? round($orderTotalUsd * $rate, 2) : round($orderTotalUsd, 2)));
+                    : ($method->currency === 'VES' ? round($combinedTotalUsd * $rate, 2) : round($combinedTotalUsd, 2)));
 
             $sale = $this->posCheckoutService->checkout(
                 $session,
@@ -108,15 +110,18 @@ class WhatsAppOrderDispatchService
             );
 
             $deliveryData = $deliveryDataOverride !== null ? $deliveryDataOverride : ($lockedOrder->delivery_data ?? []);
+            $finalTotalUsd = round((float) $sale->total_usd + $deliveryFeeUsd, 4);
+            $finalTotalBs = round($finalTotalUsd * (float) $sale->exchange_rate_bs, 2);
 
             $lockedOrder->update([
                 'status' => WhatsAppOrder::STATE_APPROVED_AND_DISPATCHED,
                 'sale_id' => $sale->id,
                 'items_json' => $items,
                 'subtotal_usd' => $sale->subtotal_usd,
-                'total_usd' => $sale->total_usd,
+                'delivery_fee_usd' => $deliveryFeeUsd,
+                'total_usd' => $finalTotalUsd,
                 'exchange_rate_bs' => $sale->exchange_rate_bs,
-                'total_bs' => $sale->total_bs,
+                'total_bs' => $finalTotalBs,
                 'delivery_data' => $deliveryData,
                 'payment_method_id' => $method->id,
                 'payment_method_name' => $method->name,

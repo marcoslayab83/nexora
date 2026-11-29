@@ -9,6 +9,7 @@ use App\Models\PaymentMethod;
 use App\Models\Product;
 use App\Models\WhatsAppOrder;
 use App\Services\EvolutionApiService;
+use App\Services\SalesAgentService;
 use App\Services\WhatsAppOrderDispatchService;
 use App\Support\CurrencyHelper;
 use Illuminate\Support\Facades\Auth;
@@ -37,6 +38,8 @@ class WhatsAppInbox extends Component
     public string $approvalPaymentReference = '';
 
     public string $approvalPaymentAmount = '';
+
+    public string $manualDeliveryFeeBs = '';
 
     /** @var array<int, array<string, mixed>> */
     public array $approvalItems = [];
@@ -106,6 +109,9 @@ class WhatsAppInbox extends Component
         $this->approvalPaymentMethodId = $order->payment_method_id ?: PaymentMethod::active()->value('id');
         $this->approvalPaymentReference = (string) ($order->payment_reference ?? '');
         $this->approvalPaymentAmount = $order->payment_amount ? (string) $order->payment_amount : '';
+        $this->manualDeliveryFeeBs = (float) $order->delivery_fee_usd > 0
+            ? (string) round(CurrencyHelper::toBs((float) $order->delivery_fee_usd), 2)
+            : '';
         $this->approvalItems = $order->items_json ?? [];
 
         $settings = $conv->businessAgentSetting ?? BusinessAgentSetting::activeDefault();
@@ -250,6 +256,23 @@ class WhatsAppInbox extends Component
         }
 
         $this->dispatch('notify', type: 'success', message: "Orden {$orderCode} eliminada.");
+    }
+
+    public function setManualDeliveryFeeAndNotify(SalesAgentService $salesAgent): void
+    {
+        if (! $this->approvalOrderId) {
+            return;
+        }
+
+        $this->validate([
+            'manualDeliveryFeeBs' => ['required', 'numeric', 'min:0'],
+        ]);
+
+        $order = WhatsAppOrder::query()->findOrFail($this->approvalOrderId);
+        $feeUsd = CurrencyHelper::toUsd((float) $this->manualDeliveryFeeBs);
+        $salesAgent->applyDeliveryFeeAndNotifyCustomer($order, $feeUsd, notifyDriver: false);
+        $this->syncApprovalFormFromConversation($order->conversation_id);
+        $this->dispatch('notify', type: 'success', message: 'Tarifa de delivery aplicada y total en Bs. enviado al cliente.');
     }
 
     public function sendReply(EvolutionApiService $evolution): void
