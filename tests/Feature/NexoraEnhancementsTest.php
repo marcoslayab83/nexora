@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Livewire\Crm\BusinessAgentSettingsManager;
+use App\Livewire\Crm\WhatsAppInbox;
 use App\Livewire\Inventory\InventoryMovementsManager;
 use App\Livewire\Pos\PosTerminal;
 use App\Livewire\Purchases\PurchaseManager;
@@ -24,6 +25,7 @@ use App\Models\Sale;
 use App\Models\Setting;
 use App\Models\Unit;
 use App\Models\User;
+use App\Models\WhatsAppOrder;
 use App\Services\CashService;
 use App\Services\PosCheckoutService;
 use App\Services\ProductionService;
@@ -656,5 +658,35 @@ class NexoraEnhancementsTest extends TestCase
             ->set('llm_model', 'gemini-flash-latest')
             ->call('testLlm')
             ->assertSet('llmTestOk', true);
+    }
+
+    public function test_whatsapp_inbox_can_delete_pending_order(): void
+    {
+        $admin = User::query()->where('role', 'admin')->firstOrFail();
+        $customer = Customer::query()->create(['name' => 'Orden Test', 'phone' => '584140001122']);
+        $conv = Conversation::query()->create([
+            'customer_id' => $customer->id,
+            'remote_jid' => '584140001122@s.whatsapp.net',
+            'status' => 'bot',
+            'agent_state' => WhatsAppOrder::STATE_PENDING_STORE_APPROVAL,
+        ]);
+        $order = WhatsAppOrder::query()->create([
+            'order_code' => 'WA-DEL-TEST',
+            'conversation_id' => $conv->id,
+            'customer_id' => $customer->id,
+            'status' => WhatsAppOrder::STATE_PENDING_STORE_APPROVAL,
+            'items_json' => [],
+            'exchange_rate_bs' => 45.5,
+        ]);
+
+        $this->actingAs($admin);
+        Livewire::test(WhatsAppInbox::class, ['selectedConversationId' => $conv->id])
+            ->call('selectConversation', $conv->id)
+            ->call('deleteOrder', $order->id)
+            ->assertSet('approvalOrderId', null);
+
+        $this->assertDatabaseMissing('whatsapp_orders', ['id' => $order->id]);
+        $conv->refresh();
+        $this->assertEquals(WhatsAppOrder::STATE_SELLING_AND_CLOSING, $conv->agent_state);
     }
 }

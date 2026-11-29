@@ -116,8 +116,15 @@
                                     {{ $activeOrder->status }}
                                 </span>
                             </div>
-                            <div class="text-right font-bold text-slate-800">
-                                Total: ${{ number_format((float)$activeOrder->total_usd, 2) }} (Bs. {{ number_format((float)$activeOrder->total_bs, 2, ',', '.') }})
+                            <div class="flex items-center gap-3">
+                                <div class="text-right font-bold text-slate-800">
+                                    Total: ${{ number_format((float)$activeOrder->total_usd, 2) }} (Bs. {{ number_format((float)$activeOrder->total_bs, 2, ',', '.') }})
+                                </div>
+                                <button type="button" wire:click="deleteOrder({{ $activeOrder->id }})"
+                                    wire:confirm="¿Eliminar la orden {{ $activeOrder->order_code }}? Se quitará de pendientes por aprobar."
+                                    class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold text-[11px]">
+                                    Eliminar Orden
+                                </button>
                             </div>
                         </div>
 
@@ -198,7 +205,16 @@
                 @elseif($latestDispatched)
                     <div class="mx-3 mt-3 px-4 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex flex-wrap justify-between items-center gap-2">
                         <span><b>Último pedido aprobado y despachado:</b> {{ $latestDispatched->order_code }} (Ticket {{ $latestDispatched->sale?->invoice_number }})</span>
-                        <span class="text-[11px]">Despachado: {{ $latestDispatched->dispatched_to_delivery_at?->format('d/m H:i') }}</span>
+                        <div class="flex items-center gap-2">
+                            <span class="text-[11px]">Despachado: {{ $latestDispatched->dispatched_to_delivery_at?->format('d/m H:i') }}</span>
+                            @if(auth()->user()->isAdmin())
+                                <button type="button" wire:click="deleteOrder({{ $latestDispatched->id }})"
+                                    wire:confirm="¿Eliminar este registro de orden de WhatsApp?"
+                                    class="px-2 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold text-[11px]">
+                                    Eliminar
+                                </button>
+                            @endif
+                        </div>
                     </div>
                 @endif
 

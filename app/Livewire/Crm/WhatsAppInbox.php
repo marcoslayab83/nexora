@@ -216,6 +216,42 @@ class WhatsAppInbox extends Component
         $this->syncApprovalFormFromConversation($conv->id);
     }
 
+    public function deleteOrder(int $orderId): void
+    {
+        $order = WhatsAppOrder::query()->with(['conversation', 'sale'])->findOrFail($orderId);
+
+        if ($order->status === WhatsAppOrder::STATE_APPROVED_AND_DISPATCHED) {
+            if (! Auth::user()?->isAdmin()) {
+                $this->dispatch('notify', type: 'error', message: 'Solo el Administrador puede eliminar una orden ya despachada.');
+
+                return;
+            }
+
+            if ($order->sale && $order->sale->status === 'completed') {
+                $this->dispatch('notify', type: 'warning', message: "Esta orden tiene la venta activa {$order->sale->invoice_number}. Reversa o elimina primero la factura en Facturas & Reversos.");
+
+                return;
+            }
+        }
+
+        $convId = $order->conversation_id;
+        $orderCode = $order->order_code;
+        $order->delete();
+
+        if ($convId) {
+            $conv = Conversation::query()->find($convId);
+            if ($conv && ! $conv->activeOrder()->exists()) {
+                $conv->update([
+                    'agent_state' => WhatsAppOrder::STATE_SELLING_AND_CLOSING,
+                    'session_context' => null,
+                ]);
+            }
+            $this->syncApprovalFormFromConversation($convId);
+        }
+
+        $this->dispatch('notify', type: 'success', message: "Orden {$orderCode} eliminada.");
+    }
+
     public function sendReply(EvolutionApiService $evolution): void
     {
         $this->validate([
