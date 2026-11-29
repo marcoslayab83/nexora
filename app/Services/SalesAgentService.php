@@ -413,7 +413,6 @@ PROMPT;
         if (str_starts_with($model, 'gpt-') || $model === 'gemini-3.8-flash') {
             $model = 'gemini-flash-latest';
         }
-        $endpoint = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}";
 
         $rawContents = [];
         foreach ($history as $msg) {
@@ -455,32 +454,56 @@ PROMPT;
             }
         }
 
-        $response = Http::connectTimeout(10)
-            ->timeout(45)
-            ->withHeaders(['Expect' => ''])
-            ->withOptions([
-                'force_ip_resolve' => 'v4',
-                'version' => '1.1',
-                'on_stats' => function (TransferStats $stats): void {
-                    $handlerStats = $stats->getHandlerStats();
-                    $ip = (string) ($handlerStats['primary_ip'] ?? '');
-                    $dns = round((float) ($handlerStats['namelookup_time'] ?? 0), 2);
-                    $conn = round((float) ($handlerStats['connect_time'] ?? 0), 2);
-                    $pre = round((float) ($handlerStats['pretransfer_time'] ?? 0), 2);
-                    $this->lastTransferDiag = "ip={$ip}, dns={$dns}s, tcp={$conn}s, tls={$pre}s";
-                },
-            ])
-            ->post($endpoint, [
-                'systemInstruction' => ['parts' => [['text' => $systemPrompt]]],
-                'contents' => $contents,
-                'generationConfig' => [
-                    'temperature' => 0.3,
-                    'responseMimeType' => 'application/json',
-                ],
-            ]);
+        $candidateModels = array_values(array_unique(array_filter([
+            $model,
+            'gemini-2.5-flash-lite',
+            'gemini-flash-lite-latest',
+            'gemini-2.5-flash',
+        ])));
 
-        if (! $response->successful()) {
-            $this->lastLlmError = 'Gemini HTTP '.$response->status().': '.Str::limit($response->body(), 200);
+        $payload = [
+            'systemInstruction' => ['parts' => [['text' => $systemPrompt]]],
+            'contents' => $contents,
+            'generationConfig' => [
+                'temperature' => 0.3,
+                'responseMimeType' => 'application/json',
+            ],
+        ];
+
+        $response = null;
+        foreach ($candidateModels as $index => $candidateModel) {
+            $endpoint = "https://generativelanguage.googleapis.com/v1beta/models/{$candidateModel}:generateContent?key={$apiKey}";
+            $response = Http::connectTimeout(10)
+                ->timeout(45)
+                ->withHeaders(['Expect' => ''])
+                ->withOptions([
+                    'force_ip_resolve' => 'v4',
+                    'version' => '1.1',
+                    'on_stats' => function (TransferStats $stats): void {
+                        $handlerStats = $stats->getHandlerStats();
+                        $ip = (string) ($handlerStats['primary_ip'] ?? '');
+                        $dns = round((float) ($handlerStats['namelookup_time'] ?? 0), 2);
+                        $conn = round((float) ($handlerStats['connect_time'] ?? 0), 2);
+                        $pre = round((float) ($handlerStats['pretransfer_time'] ?? 0), 2);
+                        $this->lastTransferDiag = "ip={$ip}, dns={$dns}s, tcp={$conn}s, tls={$pre}s";
+                    },
+                ])
+                ->post($endpoint, $payload);
+
+            if ($response->successful()) {
+                break;
+            }
+
+            // Fail over to secondary fast model only on temporary 503/429 or 404 model unavailability
+            if (! in_array($response->status(), [429, 503, 404], true) || $index === count($candidateModels) - 1) {
+                break;
+            }
+        }
+
+        if (! $response || ! $response->successful()) {
+            $status = $response ? $response->status() : 0;
+            $body = $response ? Str::limit($response->body(), 200) : 'Sin respuesta';
+            $this->lastLlmError = "Gemini HTTP {$status}: {$body}";
             Log::warning('[NEXORA][Agent] '.$this->lastLlmError);
 
             return null;

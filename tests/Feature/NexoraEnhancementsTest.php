@@ -603,4 +603,32 @@ class NexoraEnhancementsTest extends TestCase
             return true;
         });
     }
+
+    public function test_gemini_fails_over_to_backup_model_on_503_high_demand(): void
+    {
+        $admin = User::query()->where('role', 'admin')->firstOrFail();
+        $this->actingAs($admin);
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent*' => Http::response([
+                'error' => ['code' => 503, 'message' => 'High demand', 'status' => 'UNAVAILABLE'],
+            ], 503),
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent*' => Http::response([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => json_encode(['reply' => 'Conexión exitosa desde respaldo']),
+                        ]],
+                    ],
+                ]],
+            ], 200),
+        ]);
+
+        Livewire::test(BusinessAgentSettingsManager::class)
+            ->set('llm_provider', 'gemini')
+            ->set('llm_api_key', 'gem-key-503')
+            ->set('llm_model', 'gemini-flash-latest')
+            ->call('testLlm')
+            ->assertSet('llmTestOk', true);
+    }
 }
