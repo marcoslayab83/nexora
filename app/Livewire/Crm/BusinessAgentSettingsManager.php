@@ -6,6 +6,7 @@ use App\Models\BusinessAgentSetting;
 use App\Models\Conversation;
 use App\Services\SalesAgentService;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -49,6 +50,9 @@ class BusinessAgentSettingsManager extends Component
 
     public bool $llmTestOk = false;
 
+    /** @var array<int, string> */
+    public array $availableModels = [];
+
     public function mount(): void
     {
         $first = BusinessAgentSetting::activeDefault();
@@ -61,12 +65,65 @@ class BusinessAgentSettingsManager extends Component
 
     public function updatedLlmProvider(string $value): void
     {
+        $this->availableModels = [];
         $model = trim($this->llm_model);
         if ($value === 'gemini' && ($model === '' || str_starts_with($model, 'gpt-'))) {
-            $this->llm_model = 'gemini-2.0-flash';
+            $this->llm_model = 'gemini-3.8-flash';
         } elseif ($value === 'openai' && ($model === '' || str_starts_with($model, 'gemini-'))) {
             $this->llm_model = 'gpt-4o-mini';
         }
+    }
+
+    public function fetchAvailableModels(SalesAgentService $agentService): void
+    {
+        $this->save();
+        $profile = BusinessAgentSetting::query()->findOrFail($this->selectedId);
+        $apiKey = $agentService->resolveApiKey($profile);
+
+        if ($apiKey === '') {
+            $this->dispatch('notify', type: 'warning', message: 'Ingresa tu API Key primero para listar los modelos.');
+
+            return;
+        }
+
+        try {
+            if ($profile->llm_provider === 'gemini') {
+                $res = Http::timeout(12)->get("https://generativelanguage.googleapis.com/v1beta/models?key={$apiKey}");
+                if (! $res->successful()) {
+                    $this->dispatch('notify', type: 'error', message: 'Error listando modelos Gemini: HTTP '.$res->status());
+
+                    return;
+                }
+                $models = collect($res->json('models', []))
+                    ->filter(fn ($m) => in_array('generateContent', $m['supportedGenerationMethods'] ?? [], true))
+                    ->map(fn ($m) => str_replace('models/', '', (string) ($m['name'] ?? '')))
+                    ->filter()
+                    ->values()
+                    ->all();
+                $this->availableModels = array_slice($models, 0, 12);
+            } else {
+                $baseUrl = rtrim(trim((string) ($profile->llm_base_url ?: 'https://api.openai.com/v1')), '/');
+                $res = Http::timeout(12)->withToken($apiKey)->get("{$baseUrl}/models");
+                if (! $res->successful()) {
+                    $this->dispatch('notify', type: 'error', message: 'Error listando modelos: HTTP '.$res->status());
+
+                    return;
+                }
+                $this->availableModels = collect($res->json('data', []))
+                    ->pluck('id')
+                    ->filter()
+                    ->take(12)
+                    ->values()
+                    ->all();
+            }
+        } catch (\Throwable $e) {
+            $this->dispatch('notify', type: 'error', message: 'Error consultando modelos: '.$e->getMessage());
+        }
+    }
+
+    public function selectModel(string $modelName): void
+    {
+        $this->llm_model = $modelName;
     }
 
     public function loadProfile(int $id): void

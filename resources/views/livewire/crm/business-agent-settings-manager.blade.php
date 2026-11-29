@@ -113,10 +113,27 @@
                         </select>
                     </div>
                     <div>
-                        <label class="block font-semibold text-slate-700 mb-1">Modelo</label>
-                        <input type="text" wire:model="llm_model" placeholder="gpt-4o-mini / gemini-2.0-flash" class="w-full rounded-lg border border-slate-300 px-3 py-2">
+                        <div class="flex items-center justify-between mb-1">
+                            <label class="font-semibold text-slate-700">Modelo</label>
+                            <button type="button" wire:click="fetchAvailableModels" class="text-[10px] text-indigo-600 hover:underline font-semibold">
+                                Ver modelos disponibles
+                            </button>
+                        </div>
+                        <input type="text" wire:model="llm_model" placeholder="gpt-4o-mini / gemini-3.8-flash" class="w-full rounded-lg border border-slate-300 px-3 py-2">
                     </div>
                 </div>
+
+                @if(!empty($availableModels))
+                    <div class="flex flex-wrap gap-1.5 p-2 rounded-lg bg-slate-50 border border-slate-200">
+                        <span class="w-full text-[10px] font-semibold text-slate-500">Haz clic para seleccionar un modelo activo:</span>
+                        @foreach($availableModels as $mName)
+                            <button type="button" wire:click="selectModel('{{ $mName }}')"
+                                class="px-2 py-0.5 rounded text-[11px] font-mono {{ $llm_model === $mName ? 'bg-indigo-600 text-white font-bold' : 'bg-white border border-slate-300 text-slate-700 hover:bg-indigo-50' }}">
+                                {{ $mName }}
+                            </button>
+                        @endforeach
+                    </div>
+                @endif
 
                 <div>
                     <label class="block font-semibold text-slate-700 mb-1">API Key del LLM</label>

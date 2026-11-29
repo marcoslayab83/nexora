@@ -379,9 +379,9 @@ PROMPT;
         ?string $imageBase64,
         ?string $imageMime
     ): ?array {
-        $model = trim((string) ($settings->llm_model ?: 'gemini-2.0-flash'));
+        $model = trim((string) ($settings->llm_model ?: 'gemini-3.8-flash'));
         if (str_starts_with($model, 'gpt-')) {
-            $model = 'gemini-2.0-flash';
+            $model = 'gemini-3.8-flash';
         }
         $endpoint = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}";
 

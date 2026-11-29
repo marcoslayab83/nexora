@@ -345,7 +345,7 @@ PROMPT;
         string $base64,
         string $mimeType
     ): ?array {
-        $model = trim((string) ($settings?->llm_model ?: 'gemini-2.0-flash'));
+        $model = trim((string) ($settings?->llm_model ?: 'gemini-3.8-flash'));
         $endpoint = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}";
 
         $response = Http::timeout(35)->post($endpoint, [
