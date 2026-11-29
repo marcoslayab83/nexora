@@ -349,7 +349,7 @@ PROMPT;
 
         $response = Http::connectTimeout(10)
             ->timeout(45)
-            ->withOptions(['curl' => [CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4]])
+            ->withOptions(['force_ip_resolve' => 'v4'])
             ->withToken($apiKey)
             ->post("{$baseUrl}/chat/completions", $payload);
 
@@ -358,7 +358,7 @@ PROMPT;
             unset($payload['response_format']);
             $response = Http::connectTimeout(10)
                 ->timeout(45)
-                ->withOptions(['curl' => [CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4]])
+                ->withOptions(['force_ip_resolve' => 'v4'])
                 ->withToken($apiKey)
                 ->post("{$baseUrl}/chat/completions", $payload);
         }
@@ -435,7 +435,7 @@ PROMPT;
 
         $response = Http::connectTimeout(10)
             ->timeout(45)
-            ->withOptions(['curl' => [CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4]])
+            ->withOptions(['force_ip_resolve' => 'v4'])
             ->post($endpoint, [
                 'systemInstruction' => ['parts' => [['text' => $systemPrompt]]],
                 'contents' => $contents,
