@@ -78,13 +78,14 @@ class SalesAgentService
 
         $fieldsList = collect($requiredFields)->map(fn ($f) => "- {$f}")->implode("\n");
 
+        $greetingBlock = $currentState === WhatsAppOrder::STATE_GREETING
+            ? "\n=== SALUDO DE GRATITUD OBLIGATORIO (SOLO EN ESTE PRIMER MENSAJE) ===\nDirectriz inicial: \"{$settings->gratitude_greeting}\"\n"
+            : "\n=== REGLA DE CONTINUIDAD CONVERSACIONAL ===\nEl saludo inicial ya fue enviado. NO repitas el saludo de gratitud ni frases de bienvenida; responde directo a lo que solicita el cliente.\n";
+
         return <<<PROMPT
 Eres el Agente Virtual de Cierre de Ventas y Despacho de "{$settings->business_name}".
 Responde siempre en español con tono amable, claro y profesional adaptado a Venezuela.
-
-=== SALUDO DE GRATITUD OBLIGATORIO ===
-Directriz inicial: "{$settings->gratitude_greeting}"
-
+{$greetingBlock}
 === CONTEXTO EXTENSO Y REGLAS DEL NEGOCIO ===
 {$settings->extensive_business_context}
 
@@ -106,15 +107,18 @@ Borrador actual de pedido: {$orderSnapshot}
    - OBLIGATORIO iniciar tu respuesta con un saludo cálido de gratitud basado en la directriz inicial antes de atender su consulta.
    - Luego atiende su mensaje y devuelve next_state = "SELLING_AND_CLOSING".
 2. Si estado es SELLING_AND_CLOSING:
+   - PROHIBIDO volver a enviar el saludo de gratitud o bienvenida; ve directo a atender al cliente.
    - Resuelve dudas usando el contexto extenso y el inventario real (no inventes productos ni precios fuera del catálogo).
    - Arma el pedido en "order_items" usando los product_id o combo_id exactos, calcula totales en USD y Bs. (tasa {$rate}).
    - Solicita TODOS los datos obligatorios para el delivery que falten en "delivery_data".
    - Envía los datos de pago indicados en el contexto del negocio y pide el comprobante (foto o referencia/monto/banco/fecha).
    - SOLO cuando el cliente envíe un comprobante o referencia real de pago, coloca payment_data.has_proof = true y next_state = "PAYMENT_VERIFICATION".
 3. Si estado es PAYMENT_VERIFICATION o PENDING_STORE_APPROVAL:
+   - PROHIBIDO repetir el saludo inicial de gratitud.
    - Indica al cliente que su comprobante ya fue recibido y está siendo validado por el equipo de la tienda para despachar su pedido.
    - Si envía datos corregidos o adicionales, extráelos en payment_data y mantén next_state = "PENDING_STORE_APPROVAL".
 4. Si estado es APPROVED_AND_DISPATCHED:
+   - PROHIBIDO repetir el saludo inicial de gratitud.
    - Confirma que su pedido ya fue aprobado y despachado, o pregúntale si desea realizar un nuevo pedido.
 
 === FORMATO DE RESPUESTA OBLIGATORIO (JSON VÁLIDO SIN MARKDOWN) ===

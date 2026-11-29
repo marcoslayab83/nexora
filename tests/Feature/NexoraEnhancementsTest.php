@@ -689,4 +689,30 @@ class NexoraEnhancementsTest extends TestCase
         $conv->refresh();
         $this->assertEquals(WhatsAppOrder::STATE_SELLING_AND_CLOSING, $conv->agent_state);
     }
+
+    public function test_system_prompt_only_includes_gratitude_greeting_in_greeting_state(): void
+    {
+        $settings = BusinessAgentSetting::query()->firstOrFail();
+        $settings->update(['gratitude_greeting' => 'SALUDO-UNICO-INICIAL']);
+
+        /** @var \App\Services\SalesAgentService $agent */
+        $agent = app(\App\Services\SalesAgentService::class);
+
+        $greetingConv = new Conversation(['agent_state' => WhatsAppOrder::STATE_GREETING]);
+        $sellingConv = new Conversation(['agent_state' => WhatsAppOrder::STATE_SELLING_AND_CLOSING]);
+
+        $greetingPrompt = $agent->buildDynamicSystemPrompt($settings, $greetingConv, null);
+        $sellingPrompt = $agent->buildDynamicSystemPrompt($settings, $sellingConv, null);
+
+        $this->assertStringContainsString('SALUDO-UNICO-INICIAL', $greetingPrompt);
+        $this->assertStringNotContainsString('SALUDO-UNICO-INICIAL', $sellingPrompt);
+        $this->assertStringContainsString('PROHIBIDO volver a enviar el saludo de gratitud', $sellingPrompt);
+
+        $admin = User::query()->where('role', 'admin')->firstOrFail();
+        $this->actingAs($admin);
+        Livewire::test(BusinessAgentSettingsManager::class)
+            ->call('loadContextTemplate')
+            ->assertSet('extensive_business_context', fn ($val) => str_contains((string) $val, '- Combo Supremo (3 pasteles sabores a elegir).')
+                && ! str_contains((string) $val, 'Combo Trío Pastelero'));
+    }
 }

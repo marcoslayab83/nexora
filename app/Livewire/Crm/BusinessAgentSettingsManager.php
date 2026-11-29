@@ -187,7 +187,7 @@ ZONAS DE COBERTURA Y DELIVERY:
 - Retiro en tienda: Gratis.
 
 PROMOCIONES VIGENTES:
-- Combo Trío Pastelero (3 pasteles a elegir + 1 bebida fría).
+- Combo Supremo (3 pasteles sabores a elegir).
 
 MÉTODOS DE PAGO Y DATOS BANCARIOS:
 1. Pago Móvil (Bs. a tasa BCV del día):
