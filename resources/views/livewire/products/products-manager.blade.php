@@ -138,7 +138,7 @@
                                 </div>
                                 <div>
                                     <label class="block font-semibold text-slate-700 mb-1">Factor Masa</label>
-                                    <input type="number" step="0.1" wire:model="dough_factor" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5">
+                                    <input type="number" step="0.001" min="0.001" wire:model="dough_factor" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5">
                                 </div>
                             </div>
                             <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
@@ -153,7 +153,7 @@
                                 </div>
                                 <div>
                                     <label class="block font-semibold text-slate-700 mb-1">Factor Relleno</label>
-                                    <input type="number" step="0.1" wire:model="filling_factor" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5">
+                                    <input type="number" step="0.001" min="0.001" wire:model="filling_factor" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5">
                                 </div>
                             </div>
                         </div>
