@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Reports;
 
+use App\Models\CashSession;
 use App\Models\ProductionBatch;
 use App\Models\ProductionConsumption;
 use App\Models\Purchase;
@@ -10,7 +11,10 @@ use App\Models\Sale;
 use App\Models\SaleComboSelection;
 use App\Models\SaleItem;
 use App\Models\SalePayment;
+use App\Models\Setting;
 use App\Support\CurrencyHelper;
+use App\Support\SimpleXlsxExporter;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Carbon;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\On;
@@ -28,7 +32,7 @@ class ProfitabilityReport extends Component
 
     public string $periodType = 'daily'; // daily | weekly | monthly | custom
 
-    public string $activeReport = 'sales'; // sales | purchases | production
+    public string $activeReport = 'sales'; // sales | purchases | production | cash
 
     public string $referenceDate = '';
 
@@ -64,7 +68,7 @@ class ProfitabilityReport extends Component
 
     public function setActiveReport(string $report): void
     {
-        if (in_array($report, ['sales', 'purchases', 'production'], true)) {
+        if (in_array($report, ['sales', 'purchases', 'production', 'cash'], true)) {
             $this->activeReport = $report;
         }
     }
@@ -153,6 +157,36 @@ class ProfitabilityReport extends Component
                             ], ';');
                         }
                     });
+            } elseif ($this->activeReport === 'cash') {
+                fputcsv($out, ['Cierre #', 'Apertura', 'Cierre', 'Caja', 'Responsable', 'Contado Bs', 'Contado USD', 'Subido/Guardado Bs', 'Subido/Guardado USD', 'Queda en Caja Bs', 'Queda en Caja USD', 'Eq. Guardado USD', 'Dif. Bs', 'Dif. USD', 'Ventas USD', 'Utilidad Est. USD', 'Notas'], ';');
+                CashSession::query()
+                    ->with(['cashRegister', 'user'])
+                    ->where('status', 'closed')
+                    ->whereBetween('closed_at', [$from, $to])
+                    ->orderBy('closed_at')
+                    ->chunk(200, function ($rows) use ($out): void {
+                        foreach ($rows as $cs) {
+                            fputcsv($out, [
+                                $cs->id,
+                                $cs->opened_at?->format('Y-m-d H:i'),
+                                $cs->closed_at?->format('Y-m-d H:i'),
+                                $cs->cashRegister?->name ?? 'Principal',
+                                $cs->user?->name ?? 'N/A',
+                                (float) ($cs->counted_cash_bs ?? 0),
+                                (float) ($cs->counted_cash_usd ?? 0),
+                                (float) ($cs->saved_cash_bs ?? 0),
+                                (float) ($cs->saved_cash_usd ?? 0),
+                                $cs->retainedCashBs(),
+                                $cs->retainedCashUsd(),
+                                $cs->savedTotalUsdEquivalent($this->rate),
+                                (float) ($cs->difference_bs ?? 0),
+                                (float) ($cs->difference_usd ?? 0),
+                                (float) $cs->total_sales_usd,
+                                (float) $cs->estimated_profit_usd,
+                                $cs->closing_notes ?? '',
+                            ], ';');
+                        }
+                    });
             } else {
                 fputcsv($out, ['Lote', 'Fecha', 'Producto', 'Responsable', 'Planificado', 'Producido', 'Merma', 'Costo Total USD', 'Costo Unitario USD'], ';');
                 ProductionBatch::query()
@@ -182,7 +216,179 @@ class ProfitabilityReport extends Component
         ]);
     }
 
-    public function render()
+    public function exportExcel(): StreamedResponse
+    {
+        $report = $this->buildReportData();
+        $filename = "nexora-reporte-{$this->activeReport}-{$this->startDate}-a-{$this->endDate}.xlsx";
+        $businessName = (string) Setting::getValue('business_name', config('app.name', 'Nexora'));
+
+        $cashSheetRows = [
+            ["{$businessName} — Cierres de Caja y Efectivo Subido/Guardado ({$this->startDate} al {$this->endDate})"],
+            ['Cierre #', 'Apertura', 'Cierre', 'Caja', 'Responsable', 'Contado Bs', 'Contado USD', 'Subido/Guardado Bs', 'Subido/Guardado USD', 'Queda en Caja Bs', 'Queda en Caja USD', 'Eq. Guardado USD', 'Dif. Bs', 'Dif. USD', 'Ventas USD', 'Utilidad USD', 'Notas'],
+        ];
+        foreach ($report['cashClosures'] as $cs) {
+            $cashSheetRows[] = [
+                $cs->id,
+                $cs->opened_at?->format('d/m/Y H:i') ?? '',
+                $cs->closed_at?->format('d/m/Y H:i') ?? '',
+                $cs->cashRegister?->name ?? 'Principal',
+                $cs->user?->name ?? 'N/A',
+                round((float) ($cs->counted_cash_bs ?? 0), 2),
+                round((float) ($cs->counted_cash_usd ?? 0), 2),
+                round((float) ($cs->saved_cash_bs ?? 0), 2),
+                round((float) ($cs->saved_cash_usd ?? 0), 2),
+                $cs->retainedCashBs(),
+                $cs->retainedCashUsd(),
+                $cs->savedTotalUsdEquivalent($this->rate),
+                round((float) ($cs->difference_bs ?? 0), 2),
+                round((float) ($cs->difference_usd ?? 0), 2),
+                round((float) $cs->total_sales_usd, 2),
+                round((float) $cs->estimated_profit_usd, 2),
+                $cs->closing_notes ?? '',
+            ];
+        }
+        $cashTotalRow = count($cashSheetRows) + 1;
+        $cashSheetRows[] = [
+            'TOTAL PERÍODO',
+            '',
+            $report['cashClosuresCount'].' cierre(s)',
+            '',
+            '',
+            '',
+            '',
+            round((float) $report['savedCashBsTotal'], 2),
+            round((float) $report['savedCashUsdTotal'], 2),
+            round((float) $report['retainedCashBsTotal'], 2),
+            round((float) $report['retainedCashUsdTotal'], 2),
+            round((float) $report['savedCashUsdEqTotal'], 2),
+            round((float) $report['closuresDiffBsTotal'], 2),
+            round((float) $report['closuresDiffUsdTotal'], 2),
+            round((float) $report['closuresSalesTotalUsd'], 2),
+            round((float) $report['closuresProfitTotalUsd'], 2),
+            '',
+        ];
+
+        $cashSheet = [
+            'title' => 'Cierres Efectivo Guardado',
+            'rows' => $cashSheetRows,
+            'styled_rows' => [1 => 1, 2 => 2, $cashTotalRow => 3],
+        ];
+
+        if ($this->activeReport === 'cash') {
+            return SimpleXlsxExporter::download($filename, [$cashSheet]);
+        }
+
+        if ($this->activeReport === 'purchases') {
+            $rows = [
+                ["{$businessName} — Compras y Proveedores ({$this->startDate} al {$this->endDate})"],
+                ['ID', 'Fecha', 'Factura', 'Proveedor', 'Moneda', 'Tasa Bs', 'Total Original', 'Total USD', 'Items'],
+            ];
+            foreach ($report['purchasesList'] as $p) {
+                $rows[] = [
+                    $p->id,
+                    $p->purchased_at?->format('d/m/Y H:i') ?? '',
+                    $p->invoice_number ?? '#'.$p->id,
+                    $p->supplier?->name ?? 'Directa',
+                    $p->currency,
+                    round((float) $p->exchange_rate_bs, 2),
+                    round((float) $p->total_original, 2),
+                    round((float) $p->total_usd, 2),
+                    $p->items->count(),
+                ];
+            }
+
+            return SimpleXlsxExporter::download($filename, [
+                ['title' => 'Compras', 'rows' => $rows, 'styled_rows' => [1 => 1, 2 => 2]],
+                $cashSheet,
+            ]);
+        }
+
+        if ($this->activeReport === 'production') {
+            $rows = [
+                ["{$businessName} — Producción y Mermas ({$this->startDate} al {$this->endDate})"],
+                ['Lote', 'Fecha', 'Producto', 'Responsable', 'Planificado', 'Producido', 'Merma', 'Costo Total USD', 'Costo Unit. USD'],
+            ];
+            foreach ($report['productionBatches'] as $b) {
+                $rows[] = [
+                    $b->batch_code,
+                    $b->produced_at?->format('d/m/Y H:i') ?? '',
+                    $b->product?->name ?? '',
+                    $b->user?->name ?? '',
+                    (int) $b->planned_qty,
+                    (int) $b->produced_qty,
+                    (int) $b->waste_qty,
+                    round((float) $b->total_cost_usd, 2),
+                    round((float) $b->unit_cost_usd, 4),
+                ];
+            }
+
+            return SimpleXlsxExporter::download($filename, [
+                ['title' => 'Produccion', 'rows' => $rows, 'styled_rows' => [1 => 1, 2 => 2]],
+                $cashSheet,
+            ]);
+        }
+
+        // Default: sales + saved cash summary
+        $salesRows = [
+            ["{$businessName} — Ventas y Rentabilidad ({$this->startDate} al {$this->endDate})"],
+            ['Ingresos Brutos USD', round((float) $report['revenue'], 2), 'Ganancia Neta USD', round((float) $report['profit'], 2), 'Efectivo Guardado Bs', round((float) $report['savedCashBsTotal'], 2), 'Efectivo Guardado USD', round((float) $report['savedCashUsdTotal'], 2)],
+            [],
+            ['Ticket', 'Fecha', 'Canal', 'Cliente', 'Estado', 'Total USD', 'Total Bs', 'Costo USD', 'Ganancia USD'],
+        ];
+        $from = $this->startDate.' 00:00:00';
+        $to = $this->endDate.' 23:59:59';
+        Sale::query()
+            ->with('customer')
+            ->whereBetween('sold_at', [$from, $to])
+            ->orderBy('sold_at')
+            ->get()
+            ->each(function (Sale $s) use (&$salesRows): void {
+                $salesRows[] = [
+                    $s->invoice_number,
+                    $s->sold_at?->format('d/m/Y H:i') ?? '',
+                    $s->channel,
+                    $s->customer?->displayName() ?? 'General',
+                    $s->status,
+                    round((float) $s->total_usd, 2),
+                    round((float) $s->total_bs, 2),
+                    round((float) $s->total_cost_usd, 2),
+                    round((float) $s->net_profit_usd, 2),
+                ];
+            });
+
+        return SimpleXlsxExporter::download($filename, [
+            ['title' => 'Ventas Rentabilidad', 'rows' => $salesRows, 'styled_rows' => [1 => 1, 2 => 3, 4 => 2]],
+            $cashSheet,
+        ]);
+    }
+
+    public function exportPdf(): StreamedResponse
+    {
+        $report = $this->buildReportData();
+        $report['businessName'] = (string) Setting::getValue('business_name', config('app.name', 'Nexora'));
+        $report['activeReport'] = $this->activeReport;
+        $report['startDate'] = $this->startDate;
+        $report['endDate'] = $this->endDate;
+        $report['currency'] = $this->currency;
+        $report['rate'] = $this->rate;
+
+        $pdfBinary = Pdf::loadView('pdf.operational-report', $report)
+            ->setPaper('letter', 'portrait')
+            ->output();
+
+        $filename = "nexora-reporte-{$this->activeReport}-{$this->startDate}-a-{$this->endDate}.pdf";
+
+        return response()->streamDownload(function () use ($pdfBinary): void {
+            echo $pdfBinary;
+        }, $filename, [
+            'Content-Type' => 'application/pdf',
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function buildReportData(): array
     {
         $from = $this->startDate.' 00:00:00';
         $to = $this->endDate.' 23:59:59';
@@ -291,7 +497,22 @@ class ProfitabilityReport extends Component
             ->limit(50)
             ->get();
 
-        return view('livewire.reports.profitability-report', [
+        // 4. Cash Closures & Saved Cash Data
+        $cashClosures = CashSession::query()
+            ->with(['cashRegister', 'user'])
+            ->where('status', 'closed')
+            ->whereBetween('closed_at', [$from, $to])
+            ->latest('closed_at')
+            ->latest('id')
+            ->get();
+
+        $savedCashBsTotal = round((float) $cashClosures->sum('saved_cash_bs'), 2);
+        $savedCashUsdTotal = round((float) $cashClosures->sum('saved_cash_usd'), 2);
+        $savedCashUsdEqTotal = round((float) $cashClosures->sum(fn (CashSession $cs) => $cs->savedTotalUsdEquivalent($this->rate)), 2);
+        $retainedCashBsTotal = round((float) $cashClosures->sum(fn (CashSession $cs) => $cs->retainedCashBs()), 2);
+        $retainedCashUsdTotal = round((float) $cashClosures->sum(fn (CashSession $cs) => $cs->retainedCashUsd()), 2);
+
+        return [
             'salesCount' => (int) ($totals->sales_count ?? 0),
             'revenue' => $revenue,
             'cost' => (float) ($totals->cost_usd ?? 0),
@@ -316,6 +537,22 @@ class ProfitabilityReport extends Component
             'productionByProduct' => $productionByProduct,
             'productionConsumptions' => $productionConsumptions,
             'productionBatches' => $productionBatches,
-        ]);
+            'cashClosures' => $cashClosures,
+            'cashClosuresCount' => $cashClosures->count(),
+            'savedCashBsTotal' => $savedCashBsTotal,
+            'savedCashUsdTotal' => $savedCashUsdTotal,
+            'savedCashUsdEqTotal' => $savedCashUsdEqTotal,
+            'retainedCashBsTotal' => $retainedCashBsTotal,
+            'retainedCashUsdTotal' => $retainedCashUsdTotal,
+            'closuresSalesTotalUsd' => round((float) $cashClosures->sum('total_sales_usd'), 2),
+            'closuresProfitTotalUsd' => round((float) $cashClosures->sum('estimated_profit_usd'), 2),
+            'closuresDiffBsTotal' => round((float) $cashClosures->sum('difference_bs'), 2),
+            'closuresDiffUsdTotal' => round((float) $cashClosures->sum('difference_usd'), 2),
+        ];
+    }
+
+    public function render()
+    {
+        return view('livewire.reports.profitability-report', $this->buildReportData());
     }
 }

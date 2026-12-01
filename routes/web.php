@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\CashClosureReportController;
 use App\Http\Controllers\WhatsAppOrderApprovalController;
 use App\Livewire\Cash\CashManager;
 use App\Livewire\Combos\CombosManager;
@@ -35,6 +36,9 @@ Route::middleware(['auth', 'role:admin,supervisor,cashier,kitchen,inventory'])->
     Route::middleware('role:admin,supervisor,cashier,kitchen')->group(function (): void {
         Route::get('/pos', PosTerminal::class)->name('pos');
         Route::get('/caja', CashManager::class)->name('cash');
+        Route::get('/caja/cierres/{cashSession}/imprimir', [CashClosureReportController::class, 'print'])->name('cash.closure.print');
+        Route::get('/caja/cierres/{cashSession}/pdf', [CashClosureReportController::class, 'pdf'])->name('cash.closure.pdf');
+        Route::get('/caja/cierres/{cashSession}/excel', [CashClosureReportController::class, 'excel'])->name('cash.closure.excel');
         Route::get('/facturas', InvoicesManager::class)->name('invoices');
         Route::get('/whatsapp', WhatsAppInbox::class)->name('whatsapp.inbox');
         Route::post('/whatsapp/orders/{order}/authorize', [WhatsAppOrderApprovalController::class, 'authorizeOrder'])->name('whatsapp.orders.authorize');

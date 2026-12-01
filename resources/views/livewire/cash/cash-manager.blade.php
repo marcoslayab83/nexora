@@ -1,13 +1,64 @@
 <div class="space-y-6">
     <div>
         <h1 class="text-xl font-bold text-slate-900">Control de Caja y Arqueo (VES / USD)</h1>
-        <p class="text-xs text-slate-500">Apertura obligatoria con fondo inicial, movimientos de efectivo y cierre totalizado por turno</p>
+        <p class="text-xs text-slate-500">Apertura obligatoria con fondo inicial, movimientos, registro de efectivo subido/guardado y reporte de cierre en PDF/Excel</p>
     </div>
+
+    @if($lastClosedSession)
+        <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-5 shadow-sm">
+            <div class="flex flex-wrap items-center justify-between gap-4">
+                <div class="space-y-1 text-xs">
+                    <div class="text-sm font-extrabold text-emerald-900">
+                        Cierre de Caja #{{ $lastClosedSession->id }} generado correctamente
+                    </div>
+                    <div class="text-emerald-800">
+                        Efectivo Subido/Guardado:
+                        <strong>Bs. {{ number_format((float) $lastClosedSession->saved_cash_bs, 2, ',', '.') }}</strong>
+                        / <strong>${{ number_format((float) $lastClosedSession->saved_cash_usd, 2) }}</strong>
+                        · Queda en caja:
+                        <strong>Bs. {{ number_format($lastClosedSession->retainedCashBs(), 2, ',', '.') }}</strong>
+                        / <strong>${{ number_format($lastClosedSession->retainedCashUsd(), 2) }}</strong>
+                    </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                    <a href="{{ route('cash.closure.print', ['cashSession' => $lastClosedSession, 'autoprint' => 1]) }}" target="_blank"
+                        class="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white shadow-sm">
+                        Imprimir Reporte
+                    </a>
+                    <a href="{{ route('cash.closure.pdf', $lastClosedSession) }}"
+                        class="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm">
+                        Guardar PDF
+                    </a>
+                    <a href="{{ route('cash.closure.excel', $lastClosedSession) }}"
+                        class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm">
+                        Guardar Excel (.xlsx)
+                    </a>
+                    <button type="button" wire:click="$set('lastClosedSessionId', null)"
+                        class="px-2.5 py-2 rounded-lg border border-emerald-300 text-emerald-800 hover:bg-emerald-100">
+                        Ocultar
+                    </button>
+                </div>
+            </div>
+        </div>
+    @endif
 
     @if(!$openSession)
         <div class="bg-white rounded-xl border border-slate-200 p-6 shadow-sm max-w-lg">
             <h2 class="text-base font-bold text-slate-900">Abrir Jornada de Caja</h2>
             <p class="text-xs text-slate-500 mt-1">Registra el fondo inicial de sencillo en Bolívares y Dólares para habilitar el POS.</p>
+            @if($latestClosedSession && ($latestClosedSession->retainedCashBs() > 0 || $latestClosedSession->retainedCashUsd() > 0))
+                <div class="mt-3 rounded-lg bg-blue-50 border border-blue-200 p-2.5 text-xs text-blue-900 flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                        Último cierre (#{{ $latestClosedSession->id }}) dejó en caja:
+                        <strong>Bs. {{ number_format($latestClosedSession->retainedCashBs(), 2, ',', '.') }}</strong>
+                        / <strong>${{ number_format($latestClosedSession->retainedCashUsd(), 2) }}</strong>
+                    </span>
+                    <button type="button" wire:click="useLastRetainedAsOpening"
+                        class="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white font-semibold">
+                        Usar como fondo
+                    </button>
+                </div>
+            @endif
             <form wire:submit="openSession" class="mt-4 space-y-3 text-xs">
                 <div>
                     <label class="block font-semibold text-slate-700 mb-1">Caja Registradora</label>
@@ -20,11 +71,11 @@
                 <div class="grid grid-cols-2 gap-3">
                     <div>
                         <label class="block font-semibold text-slate-700 mb-1">Fondo Inicial (Bs.)</label>
-                        <input type="number" step="0.01" wire:model="opening_bs" class="w-full rounded-lg border border-slate-300 px-3 py-2" required>
+                        <input type="number" step="0.01" min="0" wire:model="opening_bs" class="w-full rounded-lg border border-slate-300 px-3 py-2" required>
                     </div>
                     <div>
                         <label class="block font-semibold text-slate-700 mb-1">Fondo Inicial (USD $)</label>
-                        <input type="number" step="0.01" wire:model="opening_usd" class="w-full rounded-lg border border-slate-300 px-3 py-2" required>
+                        <input type="number" step="0.01" min="0" wire:model="opening_usd" class="w-full rounded-lg border border-slate-300 px-3 py-2" required>
                     </div>
                 </div>
                 <button type="submit" class="w-full py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-sm">
@@ -109,22 +160,58 @@
             </div>
 
             {{-- Close Shift --}}
+            @php
+                $remainingBs = round((float) $counted_cash_bs - (float) $saved_cash_bs, 2);
+                $remainingUsd = round((float) $counted_cash_usd - (float) $saved_cash_usd, 2);
+            @endphp
             <div class="bg-white rounded-xl border border-rose-200 p-5 shadow-sm text-xs">
                 <h3 class="text-sm font-bold text-rose-800 mb-3">Arqueo y Cierre de Jornada</h3>
                 <form wire:submit="closeSession" class="space-y-3">
                     <div class="grid grid-cols-2 gap-3">
                         <div>
                             <label class="block font-semibold text-slate-700 mb-1">Efectivo Contado (Bs.)</label>
-                            <input type="number" step="0.01" wire:model="counted_cash_bs" class="w-full rounded-lg border border-slate-300 px-3 py-2" required>
+                            <input type="number" step="0.01" min="0" wire:model.live="counted_cash_bs" class="w-full rounded-lg border border-slate-300 px-3 py-2" required>
                         </div>
                         <div>
                             <label class="block font-semibold text-slate-700 mb-1">Efectivo Contado (USD)</label>
-                            <input type="number" step="0.01" wire:model="counted_cash_usd" class="w-full rounded-lg border border-slate-300 px-3 py-2" required>
+                            <input type="number" step="0.01" min="0" wire:model.live="counted_cash_usd" class="w-full rounded-lg border border-slate-300 px-3 py-2" required>
                         </div>
                     </div>
+
+                    <div class="rounded-lg bg-emerald-50/80 border border-emerald-200 p-3 space-y-2">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="font-bold text-emerald-900">Efectivo Subido / Guardado</span>
+                            <button type="button" wire:click="fillSavedWithCounted"
+                                class="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-semibold">
+                                Subir todo lo contado
+                            </button>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div>
+                                <label class="block font-semibold text-emerald-800 mb-1">Subido / Guardado (Bs.)</label>
+                                <input type="number" step="0.01" min="0" wire:model.live="saved_cash_bs" class="w-full rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5" required>
+                            </div>
+                            <div>
+                                <label class="block font-semibold text-emerald-800 mb-1">Subido / Guardado (USD)</label>
+                                <input type="number" step="0.01" min="0" wire:model.live="saved_cash_usd" class="w-full rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5" required>
+                            </div>
+                        </div>
+                        <div class="flex items-center justify-between text-[11px] pt-1 border-t border-emerald-200">
+                            <span class="text-emerald-800 font-medium">Queda en caja (Sencillo):</span>
+                            <span class="font-bold {{ ($remainingBs < 0 || $remainingUsd < 0) ? 'text-amber-700' : 'text-emerald-900' }}">
+                                Bs. {{ number_format($remainingBs, 2, ',', '.') }} / ${{ number_format($remainingUsd, 2) }}
+                            </span>
+                        </div>
+                        @if($remainingBs < 0 || $remainingUsd < 0)
+                            <div class="text-[10px] text-amber-700 font-semibold">
+                                Nota: El monto guardado supera el efectivo contado registrado.
+                            </div>
+                        @endif
+                    </div>
+
                     <div>
                         <label class="block font-semibold text-slate-700 mb-1">Notas de cierre</label>
-                        <input type="text" wire:model="closing_notes" class="w-full rounded-lg border border-slate-300 px-3 py-2">
+                        <input type="text" wire:model="closing_notes" placeholder="Ej. Subido a oficina al cierre" class="w-full rounded-lg border border-slate-300 px-3 py-2">
                     </div>
                     <button type="submit" class="w-full py-2.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold">
                         Cerrar Jornada y Generar Arqueo
@@ -143,23 +230,47 @@
                     <th class="px-4 py-2.5">Cierre</th>
                     <th class="px-4 py-2.5">Responsable</th>
                     <th class="px-4 py-2.5">Ventas Brutas</th>
-                    <th class="px-4 py-2.5">Costo Merc.</th>
                     <th class="px-4 py-2.5">Utilidad Est.</th>
+                    <th class="px-4 py-2.5">Subido / Guardado</th>
+                    <th class="px-4 py-2.5">En Caja</th>
                     <th class="px-4 py-2.5">Dif. Bs / USD</th>
+                    <th class="px-4 py-2.5 text-right">Reporte</th>
                 </tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
                 @forelse($closedSessions as $cs)
                     <tr>
-                        <td class="px-4 py-2.5 text-slate-600">{{ $cs->closed_at?->format('d/m/Y H:i') }}</td>
+                        <td class="px-4 py-2.5 text-slate-600 whitespace-nowrap">
+                            <span class="font-mono font-semibold text-slate-800">#{{ $cs->id }}</span>
+                            · {{ $cs->closed_at?->format('d/m/Y H:i') }}
+                        </td>
                         <td class="px-4 py-2.5 font-semibold">{{ $cs->user?->name }}</td>
                         <td class="px-4 py-2.5 font-bold">{{ \App\Support\CurrencyHelper::format((float)$cs->total_sales_usd, $currency, $rate) }}</td>
-                        <td class="px-4 py-2.5">{{ \App\Support\CurrencyHelper::format((float)$cs->total_cost_usd, $currency, $rate) }}</td>
                         <td class="px-4 py-2.5 font-bold text-emerald-600">{{ \App\Support\CurrencyHelper::format((float)$cs->estimated_profit_usd, $currency, $rate) }}</td>
-                        <td class="px-4 py-2.5">Bs {{ number_format((float)$cs->difference_bs, 2) }} / ${{ number_format((float)$cs->difference_usd, 2) }}</td>
+                        <td class="px-4 py-2.5 font-bold text-emerald-800 whitespace-nowrap">
+                            Bs {{ number_format((float)$cs->saved_cash_bs, 2, ',', '.') }} / ${{ number_format((float)$cs->saved_cash_usd, 2) }}
+                        </td>
+                        <td class="px-4 py-2.5 text-slate-600 whitespace-nowrap">
+                            Bs {{ number_format($cs->retainedCashBs(), 2, ',', '.') }} / ${{ number_format($cs->retainedCashUsd(), 2) }}
+                        </td>
+                        <td class="px-4 py-2.5 whitespace-nowrap">Bs {{ number_format((float)$cs->difference_bs, 2, ',', '.') }} / ${{ number_format((float)$cs->difference_usd, 2) }}</td>
+                        <td class="px-4 py-2.5 text-right whitespace-nowrap space-x-1">
+                            <a href="{{ route('cash.closure.print', $cs) }}" target="_blank"
+                                class="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold">
+                                Imprimir
+                            </a>
+                            <a href="{{ route('cash.closure.pdf', $cs) }}"
+                                class="px-2 py-1 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold">
+                                PDF
+                            </a>
+                            <a href="{{ route('cash.closure.excel', $cs) }}"
+                                class="px-2 py-1 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold">
+                                Excel
+                            </a>
+                        </td>
                     </tr>
                 @empty
-                    <tr><td colspan="6" class="px-4 py-6 text-center text-slate-400">Sin cierres previos.</td></tr>
+                    <tr><td colspan="8" class="px-4 py-6 text-center text-slate-400">Sin cierres previos.</td></tr>
                 @endforelse
             </tbody>
         </table>

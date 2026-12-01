@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\CashMovement;
 use App\Models\CashRegister;
 use App\Models\CashSession;
+use App\Models\ExchangeRate;
 use App\Models\SalePayment;
 use DomainException;
 use Illuminate\Support\Facades\DB;
@@ -122,13 +123,67 @@ class CashService
         ];
     }
 
+    /**
+     * Build complete structured data for a cash closure report (Print, PDF, Excel).
+     *
+     * @return array<string, mixed>
+     */
+    public function closureReportData(CashSession $session): array
+    {
+        $session->loadMissing(['cashRegister', 'user', 'movements.user']);
+        $summary = $this->sessionSummary($session);
+
+        $sales = $session->sales()
+            ->where('status', 'completed')
+            ->with(['customer', 'user', 'payments.paymentMethod'])
+            ->orderBy('sold_at')
+            ->get();
+
+        $reversedStats = $session->sales()
+            ->where('status', 'reversed')
+            ->selectRaw('COUNT(*) as reversed_count, COALESCE(SUM(total_usd), 0) as reversed_usd')
+            ->first();
+
+        $movementsInBs = round((float) $session->movements->where('type', 'in')->where('currency', 'VES')->sum('amount'), 2);
+        $movementsOutBs = round((float) $session->movements->where('type', 'out')->where('currency', 'VES')->sum('amount'), 2);
+        $movementsInUsd = round((float) $session->movements->where('type', 'in')->where('currency', 'USD')->sum('amount'), 2);
+        $movementsOutUsd = round((float) $session->movements->where('type', 'out')->where('currency', 'USD')->sum('amount'), 2);
+
+        $rate = $session->effectiveClosingRate();
+
+        return [
+            'session' => $session,
+            'summary' => $summary,
+            'sales' => $sales,
+            'reversed_count' => (int) ($reversedStats->reversed_count ?? 0),
+            'reversed_usd' => round((float) ($reversedStats->reversed_usd ?? 0), 2),
+            'movements' => $session->movements->sortBy('id')->values(),
+            'movements_in_bs' => $movementsInBs,
+            'movements_out_bs' => $movementsOutBs,
+            'movements_in_usd' => $movementsInUsd,
+            'movements_out_usd' => $movementsOutUsd,
+            'rate' => $rate,
+            'saved_cash_bs' => round((float) ($session->saved_cash_bs ?? 0), 2),
+            'saved_cash_usd' => round((float) ($session->saved_cash_usd ?? 0), 2),
+            'saved_total_usd_eq' => $session->savedTotalUsdEquivalent($rate),
+            'retained_cash_bs' => $session->retainedCashBs(),
+            'retained_cash_usd' => $session->retainedCashUsd(),
+        ];
+    }
+
     public function closeSession(
         CashSession $session,
         float $countedBs,
         float $countedUsd,
-        ?string $closingNotes = null
+        ?string $closingNotes = null,
+        float $savedBs = 0.0,
+        float $savedUsd = 0.0
     ): CashSession {
-        return DB::transaction(function () use ($session, $countedBs, $countedUsd, $closingNotes) {
+        if ($savedBs < 0 || $savedUsd < 0) {
+            throw new \InvalidArgumentException('El efectivo subido o guardado no puede ser negativo.');
+        }
+
+        return DB::transaction(function () use ($session, $countedBs, $countedUsd, $closingNotes, $savedBs, $savedUsd) {
             $locked = CashSession::query()->lockForUpdate()->findOrFail($session->id);
             if ($locked->status !== 'open') {
                 throw new DomainException('Esta jornada de caja ya fue cerrada.');
@@ -137,6 +192,7 @@ class CashService
             $summary = $this->sessionSummary($locked);
             $diffBs = round($countedBs - (float) $locked->expected_cash_bs, 2);
             $diffUsd = round($countedUsd - (float) $locked->expected_cash_usd, 2);
+            $rate = ExchangeRate::currentRate('USD');
 
             $locked->update([
                 'closed_at' => now(),
@@ -144,6 +200,9 @@ class CashService
                 'counted_cash_usd' => round($countedUsd, 2),
                 'difference_bs' => $diffBs,
                 'difference_usd' => $diffUsd,
+                'saved_cash_bs' => round($savedBs, 2),
+                'saved_cash_usd' => round($savedUsd, 2),
+                'closing_exchange_rate_bs' => round($rate, 6),
                 'total_sales_usd' => $summary['total_usd'],
                 'total_cost_usd' => $summary['total_cost_usd'],
                 'estimated_profit_usd' => $summary['net_profit_usd'],

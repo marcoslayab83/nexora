@@ -26,11 +26,17 @@
                 <input type="date" wire:model.live="endDate" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5">
             @endif
 
-            <button type="button" wire:click="exportCsv" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">
-                Exportar CSV (Excel)
+            <button type="button" wire:click="exportExcel" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">
+                Exportar Excel (.xlsx)
+            </button>
+            <button type="button" wire:click="exportCsv" class="px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white font-semibold">
+                CSV
+            </button>
+            <button type="button" wire:click="exportPdf" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold">
+                Descargar PDF
             </button>
             <button type="button" onclick="window.print()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-semibold">
-                Imprimir / PDF
+                Imprimir
             </button>
         </div>
     </div>
@@ -49,10 +55,27 @@
             class="px-4 py-2 rounded-xl border {{ $activeReport === 'production' ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50' }}">
             Producción y Mermas ({{ $batchesCount }})
         </button>
+        <button type="button" wire:click="setActiveReport('cash')"
+            class="px-4 py-2 rounded-xl border {{ $activeReport === 'cash' ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50' }}">
+            Cierres y Efectivo Guardado ({{ $cashClosuresCount }})
+        </button>
     </div>
 
     {{-- SALES REPORT --}}
     @if($activeReport === 'sales')
+        <div class="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div>
+                <div class="font-bold text-emerald-900">Efectivo Subido / Guardado en Cierres del Período ({{ $cashClosuresCount }})</div>
+                <div class="text-emerald-800 mt-0.5">
+                    Bolívares guardados: <strong>Bs. {{ number_format((float) $savedCashBsTotal, 2, ',', '.') }}</strong>
+                    · Dólares guardados: <strong>${{ number_format((float) $savedCashUsdTotal, 2) }}</strong>
+                    · Equivalente total: <strong>{{ \App\Support\CurrencyHelper::format((float) $savedCashUsdEqTotal, $currency, $rate) }}</strong>
+                </div>
+            </div>
+            <button type="button" wire:click="setActiveReport('cash')" class="no-print px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">
+                Ver detalle de cierres
+            </button>
+        </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
             <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
                 <div class="text-xs text-slate-500">Ingresos Brutos ({{ $salesCount }} ventas)</div>
@@ -385,6 +408,97 @@
                         </tr>
                     @empty
                         <tr><td colspan="5" class="px-3 py-6 text-center text-slate-400">Sin lotes en este período.</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+    @endif
+
+    {{-- CASH CLOSURES & SAVED CASH REPORT --}}
+    @if($activeReport === 'cash')
+        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
+            <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+                <div class="text-xs text-slate-500">Cierres en el Período</div>
+                <div class="text-2xl font-extrabold text-slate-900 mt-1">{{ $cashClosuresCount }}</div>
+                <div class="text-[11px] text-slate-400 mt-1">Ventas cierres: ${{ number_format((float) $closuresSalesTotalUsd, 2) }}</div>
+            </div>
+            <div class="bg-emerald-50 rounded-xl border border-emerald-200 p-4 shadow-sm">
+                <div class="text-xs font-semibold text-emerald-800">Subido / Guardado (Bs.)</div>
+                <div class="text-2xl font-extrabold text-emerald-900 mt-1">Bs. {{ number_format((float) $savedCashBsTotal, 2, ',', '.') }}</div>
+                <div class="text-[11px] text-emerald-700 mt-1">Total efectivo retirado en Bs.</div>
+            </div>
+            <div class="bg-emerald-50 rounded-xl border border-emerald-200 p-4 shadow-sm">
+                <div class="text-xs font-semibold text-emerald-800">Subido / Guardado (USD)</div>
+                <div class="text-2xl font-extrabold text-emerald-900 mt-1">${{ number_format((float) $savedCashUsdTotal, 2) }}</div>
+                <div class="text-[11px] text-emerald-700 mt-1">Total divisas retiradas</div>
+            </div>
+            <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+                <div class="text-xs text-slate-500">Equivalente Total Guardado</div>
+                <div class="text-2xl font-extrabold text-indigo-700 mt-1">{{ \App\Support\CurrencyHelper::format((float) $savedCashUsdEqTotal, $currency, $rate) }}</div>
+                <div class="text-[11px] text-slate-400 mt-1">{{ \App\Support\CurrencyHelper::formatOpposite((float) $savedCashUsdEqTotal, $currency, $rate) }}</div>
+            </div>
+            <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+                <div class="text-xs text-slate-500">Queda en Caja (Acumulado)</div>
+                <div class="text-lg font-extrabold text-blue-800 mt-1">Bs. {{ number_format((float) $retainedCashBsTotal, 2, ',', '.') }}</div>
+                <div class="text-xs font-bold text-blue-700">${{ number_format((float) $retainedCashUsdTotal, 2) }}</div>
+            </div>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+            <div class="px-4 py-3 border-b border-slate-200 font-bold text-sm text-slate-900">Detalle de Cierres y Efectivo Subido / Guardado</div>
+            <table class="w-full text-xs text-left">
+                <thead class="bg-slate-50 text-slate-500 uppercase">
+                    <tr>
+                        <th class="px-3 py-2">Cierre</th>
+                        <th class="px-3 py-2">Caja / Responsable</th>
+                        <th class="px-3 py-2">Contado (Bs / $)</th>
+                        <th class="px-3 py-2">Subido / Guardado</th>
+                        <th class="px-3 py-2">Queda en Caja</th>
+                        <th class="px-3 py-2">Eq. Guardado</th>
+                        <th class="px-3 py-2">Ventas / Utilidad</th>
+                        <th class="px-3 py-2">Notas</th>
+                        <th class="px-3 py-2 text-right no-print">Reporte</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    @forelse($cashClosures as $cs)
+                        <tr>
+                            <td class="px-3 py-2 whitespace-nowrap">
+                                <div class="font-mono font-bold text-slate-900">#{{ $cs->id }}</div>
+                                <div class="text-[11px] text-slate-500">{{ $cs->closed_at?->format('d/m/Y H:i') }}</div>
+                            </td>
+                            <td class="px-3 py-2">
+                                <div class="font-semibold">{{ $cs->cashRegister?->name ?? 'Principal' }}</div>
+                                <div class="text-[11px] text-slate-500">{{ $cs->user?->name ?? 'N/A' }}</div>
+                            </td>
+                            <td class="px-3 py-2 whitespace-nowrap">
+                                Bs {{ number_format((float) ($cs->counted_cash_bs ?? 0), 2, ',', '.') }}
+                                / ${{ number_format((float) ($cs->counted_cash_usd ?? 0), 2) }}
+                            </td>
+                            <td class="px-3 py-2 whitespace-nowrap font-bold text-emerald-800">
+                                Bs {{ number_format((float) ($cs->saved_cash_bs ?? 0), 2, ',', '.') }}
+                                / ${{ number_format((float) ($cs->saved_cash_usd ?? 0), 2) }}
+                            </td>
+                            <td class="px-3 py-2 whitespace-nowrap text-blue-800 font-semibold">
+                                Bs {{ number_format($cs->retainedCashBs(), 2, ',', '.') }}
+                                / ${{ number_format($cs->retainedCashUsd(), 2) }}
+                            </td>
+                            <td class="px-3 py-2 font-bold text-indigo-700 whitespace-nowrap">
+                                {{ \App\Support\CurrencyHelper::format($cs->savedTotalUsdEquivalent($rate), $currency, $rate) }}
+                            </td>
+                            <td class="px-3 py-2 whitespace-nowrap">
+                                <div class="font-semibold">{{ \App\Support\CurrencyHelper::format((float) $cs->total_sales_usd, $currency, $rate) }}</div>
+                                <div class="text-[11px] text-emerald-600 font-bold">Ut: {{ \App\Support\CurrencyHelper::format((float) $cs->estimated_profit_usd, $currency, $rate) }}</div>
+                            </td>
+                            <td class="px-3 py-2 text-slate-500 max-w-48">{{ $cs->closing_notes ?: '—' }}</td>
+                            <td class="px-3 py-2 text-right whitespace-nowrap space-x-1 no-print">
+                                <a href="{{ route('cash.closure.print', $cs) }}" target="_blank" class="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold">Imprimir</a>
+                                <a href="{{ route('cash.closure.pdf', $cs) }}" class="px-2 py-1 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold">PDF</a>
+                                <a href="{{ route('cash.closure.excel', $cs) }}" class="px-2 py-1 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold">Excel</a>
+                            </td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="9" class="px-3 py-6 text-center text-slate-400">Sin cierres de caja en este período.</td></tr>
                     @endforelse
                 </tbody>
             </table>

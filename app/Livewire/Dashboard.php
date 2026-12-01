@@ -80,6 +80,11 @@ class Dashboard extends Component
             ->with(['cashRegister', 'user'])
             ->first();
 
+        $closedSessionsToday = CashSession::query()
+            ->where('status', 'closed')
+            ->whereBetween('closed_at', [$todayStart, $todayEnd])
+            ->get();
+
         return view('livewire.dashboard', [
             'salesCount' => (int) ($salesStats->count ?? 0),
             'revenueToday' => $revenueToday,
@@ -92,6 +97,10 @@ class Dashboard extends Component
             'lowProducts' => $lowProducts,
             'recentSales' => $recentSales,
             'openSession' => $openSession,
+            'closuresCountToday' => $closedSessionsToday->count(),
+            'savedCashBsToday' => round((float) $closedSessionsToday->sum('saved_cash_bs'), 2),
+            'savedCashUsdToday' => round((float) $closedSessionsToday->sum('saved_cash_usd'), 2),
+            'savedCashUsdEqToday' => round((float) $closedSessionsToday->sum(fn (CashSession $cs) => $cs->savedTotalUsdEquivalent($this->rate)), 2),
         ]);
     }
 }

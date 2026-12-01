@@ -52,6 +52,26 @@
         </div>
     </div>
 
+    {{-- Efectivo Guardado Hoy en Cierres --}}
+    <div class="bg-emerald-50/70 rounded-xl border border-emerald-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div>
+            <span class="font-bold text-emerald-900">Efectivo Subido / Guardado Hoy ({{ $closuresCountToday }} cierre{{ $closuresCountToday === 1 ? '' : 's' }}):</span>
+            <span class="ml-2 text-emerald-800">
+                <strong>Bs. {{ number_format((float) $savedCashBsToday, 2, ',', '.') }}</strong>
+                · <strong>${{ number_format((float) $savedCashUsdToday, 2) }}</strong>
+                (Eq. {{ \App\Support\CurrencyHelper::format((float) $savedCashUsdEqToday, $currency, $rate) }})
+            </span>
+        </div>
+        <div class="flex items-center gap-3 font-semibold">
+            @if(auth()->user()->role !== 'inventory')
+                <a href="{{ route('cash') }}" class="text-emerald-700 hover:underline">Control de Caja</a>
+            @endif
+            @if(auth()->user()->isSupervisorOrAbove())
+                <a href="{{ route('reports') }}" class="text-indigo-700 hover:underline">Reportes Operativos</a>
+            @endif
+        </div>
+    </div>
+
     {{-- Alerts + Recent Sales --}}
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div class="space-y-4">

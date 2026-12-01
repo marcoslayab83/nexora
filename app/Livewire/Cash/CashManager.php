@@ -41,7 +41,13 @@ class CashManager extends Component
 
     public string $counted_cash_usd = '0';
 
+    public string $saved_cash_bs = '0';
+
+    public string $saved_cash_usd = '0';
+
     public string $closing_notes = '';
+
+    public ?int $lastClosedSessionId = null;
 
     public function mount(): void
     {
@@ -55,6 +61,26 @@ class CashManager extends Component
     {
         $this->currency = CurrencyHelper::displayCurrency();
         $this->rate = CurrencyHelper::activeRate();
+    }
+
+    public function useLastRetainedAsOpening(): void
+    {
+        $latestClosed = CashSession::query()
+            ->where('status', 'closed')
+            ->latest('closed_at')
+            ->latest('id')
+            ->first();
+
+        if ($latestClosed) {
+            $this->opening_bs = (string) max(0.0, $latestClosed->retainedCashBs());
+            $this->opening_usd = (string) max(0.0, $latestClosed->retainedCashUsd());
+        }
+    }
+
+    public function fillSavedWithCounted(): void
+    {
+        $this->saved_cash_bs = (string) max(0.0, (float) $this->counted_cash_bs);
+        $this->saved_cash_usd = (string) max(0.0, (float) $this->counted_cash_usd);
     }
 
     public function openSession(CashService $cashService): void
@@ -73,6 +99,7 @@ class CashManager extends Component
                 (float) $this->opening_usd
             );
 
+            $this->lastClosedSessionId = null;
             $this->dispatch('notify', type: 'success', message: 'Jornada de caja abierta correctamente.');
         } catch (\Throwable $e) {
             $this->dispatch('notify', type: 'error', message: $e->getMessage());
@@ -118,6 +145,8 @@ class CashManager extends Component
         $this->validate([
             'counted_cash_bs' => ['required', 'numeric', 'min:0'],
             'counted_cash_usd' => ['required', 'numeric', 'min:0'],
+            'saved_cash_bs' => ['required', 'numeric', 'min:0'],
+            'saved_cash_usd' => ['required', 'numeric', 'min:0'],
         ]);
 
         $session = $cashService->anyOpenSession();
@@ -132,11 +161,18 @@ class CashManager extends Component
                 $session,
                 (float) $this->counted_cash_bs,
                 (float) $this->counted_cash_usd,
-                $this->closing_notes ?: null
+                $this->closing_notes ?: null,
+                (float) $this->saved_cash_bs,
+                (float) $this->saved_cash_usd
             );
 
-            $this->reset(['counted_cash_bs', 'counted_cash_usd', 'closing_notes']);
-            $this->dispatch('notify', type: 'success', message: "Turno cerrado. Utilidad estimada: \${$closed->estimated_profit_usd}");
+            $this->lastClosedSessionId = $closed->id;
+            $this->counted_cash_bs = '0';
+            $this->counted_cash_usd = '0';
+            $this->saved_cash_bs = '0';
+            $this->saved_cash_usd = '0';
+            $this->closing_notes = '';
+            $this->dispatch('notify', type: 'success', message: "Turno cerrado. Subido/Guardado: Bs. {$closed->saved_cash_bs} / \${$closed->saved_cash_usd}. Ya puedes imprimir o descargar el reporte.");
         } catch (\Throwable $e) {
             $this->dispatch('notify', type: 'error', message: $e->getMessage());
         }
@@ -152,11 +188,25 @@ class CashManager extends Component
 
         $summary = $openSession ? $cashService->sessionSummary($openSession) : null;
 
+        $closedSessions = CashSession::query()
+            ->where('status', 'closed')
+            ->with(['cashRegister', 'user'])
+            ->latest('closed_at')
+            ->latest('id')
+            ->limit(15)
+            ->get();
+
+        $lastClosedSession = $this->lastClosedSessionId
+            ? CashSession::query()->with(['cashRegister', 'user'])->find($this->lastClosedSessionId)
+            : null;
+
         return view('livewire.cash.cash-manager', [
             'registers' => CashRegister::query()->where('is_active', true)->get(),
             'openSession' => $openSession,
             'summary' => $summary,
-            'closedSessions' => CashSession::query()->where('status', 'closed')->with(['cashRegister', 'user'])->latest('closed_at')->limit(10)->get(),
+            'closedSessions' => $closedSessions,
+            'latestClosedSession' => $closedSessions->first(),
+            'lastClosedSession' => $lastClosedSession,
         ]);
     }
 }
