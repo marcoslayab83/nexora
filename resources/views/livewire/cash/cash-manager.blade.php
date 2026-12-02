@@ -223,7 +223,56 @@
 
     {{-- History --}}
     <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
-        <div class="px-4 py-3 border-b border-slate-200 font-bold text-sm text-slate-900">Cierres de Caja Recientes</div>
+        <div class="px-4 py-3 border-b border-amber-200 bg-amber-50/80 flex flex-wrap items-center justify-between gap-3">
+            <div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="font-bold text-sm text-amber-950">Historial de Cierres de Caja</span>
+                    <span class="px-2 py-0.5 rounded-full bg-amber-200/70 text-amber-900 text-[11px] font-semibold">
+                        {{ $historyLabel }} · {{ $closedSessions->count() }} cierre(s)
+                    </span>
+                </div>
+                <div class="text-[11px] text-amber-900 mt-0.5">
+                    Vista mensual automática (se limpia al iniciar cada mes) · Subido/Guardado en vista:
+                    <strong>Bs. {{ number_format((float) $historySavedBs, 2, ',', '.') }}</strong>
+                    / <strong>${{ number_format((float) $historySavedUsd, 2) }}</strong>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+                <div class="inline-flex rounded-lg bg-amber-100/90 border border-amber-200 p-0.5 font-semibold">
+                    <button type="button" wire:click="setHistoryMode('current_month')"
+                        class="px-2.5 py-1 rounded-md {{ $historyMode === 'current_month' ? 'bg-amber-600 text-white shadow-sm' : 'text-amber-900 hover:bg-amber-200/60' }}">
+                        Mes actual
+                    </button>
+                    <button type="button" wire:click="setHistoryMode('date')"
+                        class="px-2.5 py-1 rounded-md {{ $historyMode === 'date' ? 'bg-amber-600 text-white shadow-sm' : 'text-amber-900 hover:bg-amber-200/60' }}">
+                        Por fecha
+                    </button>
+                    <button type="button" wire:click="setHistoryMode('range')"
+                        class="px-2.5 py-1 rounded-md {{ $historyMode === 'range' ? 'bg-amber-600 text-white shadow-sm' : 'text-amber-900 hover:bg-amber-200/60' }}">
+                        Por período
+                    </button>
+                </div>
+
+                @if($historyMode === 'date')
+                    <input type="date" wire:model.live="historyDate"
+                        class="rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs text-slate-800">
+                @elseif($historyMode === 'range')
+                    <input type="date" wire:model.live="historyStartDate"
+                        class="rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs text-slate-800">
+                    <span class="text-amber-900 font-semibold">al</span>
+                    <input type="date" wire:model.live="historyEndDate"
+                        class="rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs text-slate-800">
+                @endif
+
+                @if($historyMode !== 'current_month')
+                    <button type="button" wire:click="resetHistoryFilters"
+                        class="px-2.5 py-1 rounded-lg border border-amber-300 bg-white hover:bg-amber-100 text-amber-900 font-semibold">
+                        Volver al mes actual
+                    </button>
+                @endif
+            </div>
+        </div>
         <table class="w-full text-xs text-left">
             <thead class="bg-slate-50 text-slate-500 uppercase">
                 <tr>
@@ -270,7 +319,7 @@
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="8" class="px-4 py-6 text-center text-slate-400">Sin cierres previos.</td></tr>
+                    <tr><td colspan="8" class="px-4 py-6 text-center text-slate-400">Sin cierres registrados en {{ $historyLabel }}.</td></tr>
                 @endforelse
             </tbody>
         </table>

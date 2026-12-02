@@ -175,4 +175,80 @@ class CashClosureSavedCashTest extends TestCase
         $this->assertStringContainsString('xl/workbook.xml', $binary);
         $this->assertStringContainsString('xl/worksheets/sheet1.xml', $binary);
     }
+
+    public function test_cash_history_resets_by_current_month_and_allows_date_and_period_search(): void
+    {
+        $cashier = User::query()->where('role', 'cashier')->firstOrFail();
+        $register = CashRegister::query()->firstOrFail();
+
+        $lastMonth = now()->subMonthNoOverflow();
+
+        $oldClosure = CashSession::query()->create([
+            'cash_register_id' => $register->id,
+            'user_id' => $cashier->id,
+            'opened_at' => $lastMonth->copy()->subHours(6),
+            'closed_at' => $lastMonth,
+            'opening_bs' => 100.00,
+            'opening_usd' => 10.00,
+            'expected_cash_bs' => 200.00,
+            'expected_cash_usd' => 25.00,
+            'counted_cash_bs' => 200.00,
+            'counted_cash_usd' => 25.00,
+            'difference_bs' => 0.00,
+            'difference_usd' => 0.00,
+            'saved_cash_bs' => 150.00,
+            'saved_cash_usd' => 20.00,
+            'closing_exchange_rate_bs' => 45.50,
+            'total_sales_usd' => 30.00,
+            'total_cost_usd' => 12.00,
+            'estimated_profit_usd' => 18.00,
+            'status' => 'closed',
+        ]);
+
+        $currentClosure = CashSession::query()->create([
+            'cash_register_id' => $register->id,
+            'user_id' => $cashier->id,
+            'opened_at' => now()->subHours(4),
+            'closed_at' => now(),
+            'opening_bs' => 50.00,
+            'opening_usd' => 5.00,
+            'expected_cash_bs' => 300.00,
+            'expected_cash_usd' => 40.00,
+            'counted_cash_bs' => 300.00,
+            'counted_cash_usd' => 40.00,
+            'difference_bs' => 0.00,
+            'difference_usd' => 0.00,
+            'saved_cash_bs' => 260.00,
+            'saved_cash_usd' => 35.00,
+            'closing_exchange_rate_bs' => 45.50,
+            'total_sales_usd' => 50.00,
+            'total_cost_usd' => 20.00,
+            'estimated_profit_usd' => 30.00,
+            'status' => 'closed',
+        ]);
+
+        $this->actingAs($cashier);
+
+        Livewire::test(CashManager::class)
+            ->assertViewHas('closedSessions', fn ($rows) => $rows->contains('id', $currentClosure->id) && ! $rows->contains('id', $oldClosure->id))
+            ->assertViewHas('historySavedBs', 260.0)
+            ->assertViewHas('historySavedUsd', 35.0)
+            // Search by specific previous date
+            ->call('setHistoryMode', 'date')
+            ->set('historyDate', $lastMonth->format('Y-m-d'))
+            ->assertViewHas('closedSessions', fn ($rows) => $rows->contains('id', $oldClosure->id) && ! $rows->contains('id', $currentClosure->id))
+            ->assertViewHas('historySavedBs', 150.0)
+            ->assertViewHas('historySavedUsd', 20.0)
+            // Search by period spanning both closures
+            ->call('setHistoryMode', 'range')
+            ->set('historyStartDate', $lastMonth->copy()->subDay()->format('Y-m-d'))
+            ->set('historyEndDate', now()->format('Y-m-d'))
+            ->assertViewHas('closedSessions', fn ($rows) => $rows->contains('id', $oldClosure->id) && $rows->contains('id', $currentClosure->id))
+            ->assertViewHas('historySavedBs', 410.0)
+            ->assertViewHas('historySavedUsd', 55.0)
+            // Reset back to current month
+            ->call('resetHistoryFilters')
+            ->assertSet('historyMode', 'current_month')
+            ->assertViewHas('closedSessions', fn ($rows) => $rows->contains('id', $currentClosure->id) && ! $rows->contains('id', $oldClosure->id));
+    }
 }

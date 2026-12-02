@@ -6,6 +6,7 @@ use App\Models\CashRegister;
 use App\Models\CashSession;
 use App\Services\CashService;
 use App\Support\CurrencyHelper;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\On;
@@ -49,10 +50,47 @@ class CashManager extends Component
 
     public ?int $lastClosedSessionId = null;
 
+    // History filters (defaults to current month so it resets automatically at month-end)
+    public string $historyMode = 'current_month'; // current_month | date | range
+
+    public string $historyDate = '';
+
+    public string $historyStartDate = '';
+
+    public string $historyEndDate = '';
+
     public function mount(): void
     {
         $this->refreshCurrency();
         $this->cash_register_id = CashRegister::query()->where('is_active', true)->value('id') ?? 0;
+        $this->resetHistoryFilters();
+    }
+
+    public function setHistoryMode(string $mode): void
+    {
+        if (! in_array($mode, ['current_month', 'date', 'range'], true)) {
+            return;
+        }
+
+        $this->historyMode = $mode;
+
+        if ($this->historyDate === '') {
+            $this->historyDate = now()->format('Y-m-d');
+        }
+        if ($this->historyStartDate === '') {
+            $this->historyStartDate = now()->startOfMonth()->format('Y-m-d');
+        }
+        if ($this->historyEndDate === '') {
+            $this->historyEndDate = now()->format('Y-m-d');
+        }
+    }
+
+    public function resetHistoryFilters(): void
+    {
+        $this->historyMode = 'current_month';
+        $this->historyDate = now()->format('Y-m-d');
+        $this->historyStartDate = now()->startOfMonth()->format('Y-m-d');
+        $this->historyEndDate = now()->format('Y-m-d');
     }
 
     #[On('currency-changed')]
@@ -188,13 +226,21 @@ class CashManager extends Component
 
         $summary = $openSession ? $cashService->sessionSummary($openSession) : null;
 
+        [$historyFrom, $historyTo, $historyLabel] = $this->resolveHistoryWindow();
+
         $closedSessions = CashSession::query()
             ->where('status', 'closed')
             ->with(['cashRegister', 'user'])
+            ->whereBetween('closed_at', [$historyFrom, $historyTo])
             ->latest('closed_at')
             ->latest('id')
-            ->limit(15)
             ->get();
+
+        $latestClosedSession = CashSession::query()
+            ->where('status', 'closed')
+            ->latest('closed_at')
+            ->latest('id')
+            ->first();
 
         $lastClosedSession = $this->lastClosedSessionId
             ? CashSession::query()->with(['cashRegister', 'user'])->find($this->lastClosedSessionId)
@@ -205,8 +251,50 @@ class CashManager extends Component
             'openSession' => $openSession,
             'summary' => $summary,
             'closedSessions' => $closedSessions,
-            'latestClosedSession' => $closedSessions->first(),
+            'historyLabel' => $historyLabel,
+            'historySavedBs' => round((float) $closedSessions->sum('saved_cash_bs'), 2),
+            'historySavedUsd' => round((float) $closedSessions->sum('saved_cash_usd'), 2),
+            'latestClosedSession' => $latestClosedSession,
             'lastClosedSession' => $lastClosedSession,
         ]);
+    }
+
+    /**
+     * @return array{0: Carbon, 1: Carbon, 2: string}
+     */
+    protected function resolveHistoryWindow(): array
+    {
+        if ($this->historyMode === 'date' && filled($this->historyDate)) {
+            $date = Carbon::parse($this->historyDate);
+
+            return [
+                $date->copy()->startOfDay(),
+                $date->copy()->endOfDay(),
+                'Fecha: '.$date->format('d/m/Y'),
+            ];
+        }
+
+        if ($this->historyMode === 'range' && filled($this->historyStartDate) && filled($this->historyEndDate)) {
+            $start = Carbon::parse($this->historyStartDate)->startOfDay();
+            $end = Carbon::parse($this->historyEndDate)->endOfDay();
+
+            if ($start->greaterThan($end)) {
+                [$start, $end] = [$end->copy()->startOfDay(), $start->copy()->endOfDay()];
+            }
+
+            return [
+                $start,
+                $end,
+                'Período: '.$start->format('d/m/Y').' al '.$end->format('d/m/Y'),
+            ];
+        }
+
+        $now = now();
+
+        return [
+            $now->copy()->startOfMonth(),
+            $now->copy()->endOfMonth(),
+            'Mes actual ('.$now->translatedFormat('M Y').')',
+        ];
     }
 }
